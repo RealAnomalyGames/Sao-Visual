@@ -1,0 +1,74 @@
+name: Sao Visual Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (example: v1.0.0)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Prepare distribution
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+
+          Copy-Item build/Release/SaoVisual.exe dist/
+
+          windeployqt `
+            --release `
+            --compiler-runtime `
+            --dir dist `
+            build/Release/SaoVisual.exe
+
+      - name: Package
+        shell: pwsh
+        run: |
+          Compress-Archive `
+            -Path dist/* `
+            -DestinationPath SaoVisual-Windows-x64.zip
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: SaoVisual-Windows-x64
+          path: SaoVisual-Windows-x64.zip
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          name: Sao Visual ${{ inputs.release_tag }}
+          generate_release_notes: true
+          files: SaoVisual-Windows-x64.zip
