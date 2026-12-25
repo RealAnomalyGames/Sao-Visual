@@ -605,3 +605,15 @@ void MainWindow::showAbout()
         "<p>Developed by Neptune Corporation.</p>"
     );
 }
+
+void MainWindow::closeEvent(QCloseEvent* event)
+{
+    if (confirmDiscardChanges())
+    {
+        event->accept();
+    }
+    else
+    {
+        event->ignore();
+    }
+}
