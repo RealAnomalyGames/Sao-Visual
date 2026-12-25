@@ -59,12 +59,6 @@ jobs:
             -Path dist/* `
             -DestinationPath SaoVisual-Windows-x64.zip
 
-      - name: Upload build
-        uses: actions/upload-artifact@v4
-        with:
-          name: SaoVisual-Windows-x64
-          path: SaoVisual-Windows-x64.zip
-
       - name: Publish GitHub Release
         if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
         uses: softprops/action-gh-release@v2
