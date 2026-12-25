@@ -16,6 +16,11 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QWidget>
+#include <QCloseEvent>
+#include <QLineEdit>
+#include <QMenu>
+#include <QRegularExpression>
+#include <QKeySequence>
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
