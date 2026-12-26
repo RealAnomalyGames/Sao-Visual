@@ -1,0 +1,74 @@
+name: Sao Visual Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (example: v1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Sao Visual (Windows x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download LÖVE
+        shell: pwsh
+        run: |
+          Invoke-WebRequest `
+            -Uri "https://github.com/love2d/love/releases/download/11.5/love-11.5-win64.zip" `
+            -OutFile love.zip
+
+          Expand-Archive love.zip -DestinationPath love
+
+      - name: Package game
+        shell: pwsh
+        run: |
+          Compress-Archive `
+            -Path main.lua, conf.lua `
+            -DestinationPath game.love
+
+      - name: Create standalone executable
+        shell: cmd
+        run: |
+          copy /b love\love-11.5-win64\love.exe+game.love SaoVisual.exe
+
+          copy love\love-11.5-win64\SDL2.dll .
+          copy love\love-11.5-win64\OpenAL32.dll .
+          copy love\love-11.5-win64\lua51.dll .
+          copy love\love-11.5-win64\mpg123.dll .
+          copy love\love-11.5-win64\msvcp120.dll .
+          copy love\love-11.5-win64\msvcr120.dll .
+
+      - name: Package release
+        shell: pwsh
+        run: |
+          Compress-Archive `
+            -Path SaoVisual.exe, SDL2.dll, OpenAL32.dll, lua51.dll, mpg123.dll, msvcp120.dll, msvcr120.dll `
+            -DestinationPath SaoVisual-Windows-x64.zip
+
+      - name: Determine release tag
+        id: tag
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            "tag=${{ inputs.tag }}" >> $env:GITHUB_OUTPUT
+          } else {
+            "tag=${{ github.ref_name }}" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: Sao Visual ${{ steps.tag.outputs.tag }}
+          generate_release_notes: true
+          files: SaoVisual-Windows-x64.zip
