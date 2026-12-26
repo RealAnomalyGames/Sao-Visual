@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <QString>
@@ -13,6 +12,21 @@ struct ProjectAsset
     QString format;
 };
 
+struct SceneSpriteInstance
+{
+    QString id;
+    QString assetId;
+    int x = 0;
+    int y = 0;
+};
+
+struct ProjectScene
+{
+    QString id;
+    QString name;
+    QList<SceneSpriteInstance> sprites;
+};
+
 class Project
 {
 public:
@@ -24,10 +38,12 @@ public:
     int resolutionWidth = 20;
     int resolutionHeight = 16;
     int gridSize = 20;
-
     int stepsPerSecond = 10;
 
     QList<ProjectAsset> assets;
+    QList<ProjectScene> scenes;
+
+    Project();
 
     bool save(const QString& filePath, QString& error) const;
 
@@ -49,4 +65,7 @@ public:
         const QString& assetId,
         QString& error
     );
+
+    ProjectScene* findScene(const QString& sceneId);
+    const ProjectAsset* findAsset(const QString& assetId) const;
 };
