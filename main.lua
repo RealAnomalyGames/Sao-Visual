@@ -804,10 +804,10 @@ local function saveProject(showNotification)
 end
 
 -- =========================================================
--- GAME PROPERTIES
+-- GAME 
 -- =========================================================
 
-local function openGameProperties()
+local function openGame()
     if not project then
         return
     end
@@ -833,7 +833,7 @@ local function openGameProperties()
     }
 
     activeField = nil
-    screen = "properties"
+    screen = ""
 end
 
 local function switchResolutionMode(mode)
@@ -891,7 +891,7 @@ local function readPositiveInteger(value, minimum, maximum)
     return number
 end
 
-local function applyGameProperties()
+local function applyGame()
     if not project then
         return
     end
@@ -968,7 +968,7 @@ local function applyGameProperties()
     if saveProject(false) then
         activeField = nil
         screen = "editor"
-        notify("Game properties saved successfully.")
+        notify("Game  saved successfully.")
     end
 end
 
@@ -1487,8 +1487,6 @@ local function drawHome()
 
     drawButton("Open Project", 128, 33, 110, 30, loadProject)
 
-    drawButton("Game Properties", 282, 33, 145, 30, openGameProperties)
-
     drawText("Welcome to Sao Visual", 35, 115, titleFont, colors.blue)
     drawText("Visual game development powered by Lua.", 35, 155)
 
@@ -1539,6 +1537,8 @@ local function drawEditor()
         refreshProjects()
         screen = "home"
     end)
+
+    drawButton("Game Properties", 282, 33, 145, 30, openGameProperties)
 
     if not project then
         return
