@@ -3,13 +3,17 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QFileInfoList>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QSaveFile>
 #include <QUuid>
+
+static QString newId()
+{
+    return QUuid::createUuid().toString(QUuid::WithoutBraces);
+}
 
 static QString assetDirectory(const QString& type)
 {
@@ -33,26 +37,45 @@ static bool isSupportedFormat(
     const QString ext = extension.toLower();
 
     if (type == "sprite" || type == "background")
-    {
-        return ext == "png"
-            || ext == "bmp"
-            || ext == "gif";
-    }
+        return ext == "png" || ext == "bmp" || ext == "gif";
 
     if (type == "sound")
-    {
-        return ext == "wav"
-            || ext == "mp3"
-            || ext == "ogg";
-    }
+        return ext == "wav" || ext == "mp3" || ext == "ogg";
 
     return false;
 }
 
-bool Project::save(
-    const QString& filePath,
-    QString& error
-) const
+Project::Project()
+{
+    ProjectScene mainScene;
+    mainScene.id = newId();
+    mainScene.name = "Main";
+    scenes.append(mainScene);
+}
+
+ProjectScene* Project::findScene(const QString& sceneId)
+{
+    for (ProjectScene& scene : scenes)
+    {
+        if (scene.id == sceneId)
+            return &scene;
+    }
+
+    return nullptr;
+}
+
+const ProjectAsset* Project::findAsset(const QString& assetId) const
+{
+    for (const ProjectAsset& asset : assets)
+    {
+        if (asset.id == assetId)
+            return &asset;
+    }
+
+    return nullptr;
+}
+
+bool Project::save(const QString& filePath, QString& error) const
 {
     QFileInfo info(filePath);
     QDir directory(info.absolutePath());
@@ -89,7 +112,6 @@ bool Project::save(
     for (const ProjectAsset& asset : assets)
     {
         QJsonObject object;
-
         object["id"] = asset.id;
         object["name"] = asset.name;
         object["type"] = asset.type;
@@ -97,6 +119,31 @@ bool Project::save(
         object["format"] = asset.format;
 
         assetArray.append(object);
+    }
+
+    QJsonArray sceneArray;
+
+    for (const ProjectScene& scene : scenes)
+    {
+        QJsonObject sceneObject;
+        sceneObject["id"] = scene.id;
+        sceneObject["name"] = scene.name;
+
+        QJsonArray spriteArray;
+
+        for (const SceneSpriteInstance& sprite : scene.sprites)
+        {
+            QJsonObject spriteObject;
+            spriteObject["id"] = sprite.id;
+            spriteObject["asset_id"] = sprite.assetId;
+            spriteObject["x"] = sprite.x;
+            spriteObject["y"] = sprite.y;
+
+            spriteArray.append(spriteObject);
+        }
+
+        sceneObject["sprites"] = spriteArray;
+        sceneArray.append(sceneObject);
     }
 
     QJsonObject root;
@@ -108,8 +155,7 @@ bool Project::save(
     root["resolution"] = resolution;
     root["steps_per_second"] = stepsPerSecond;
     root["assets"] = assetArray;
-
-    QJsonDocument document(root);
+    root["scenes"] = sceneArray;
 
     QSaveFile file(filePath);
 
@@ -120,7 +166,7 @@ bool Project::save(
         return false;
     }
 
-    file.write(document.toJson(QJsonDocument::Indented));
+    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
 
     if (!file.commit())
     {
@@ -152,16 +198,10 @@ bool Project::load(
     QJsonDocument document =
         QJsonDocument::fromJson(file.readAll(), &parseError);
 
-    if (parseError.error != QJsonParseError::NoError)
+    if (parseError.error != QJsonParseError::NoError
+        || !document.isObject())
     {
-        error = "Invalid project JSON:\n"
-                + parseError.errorString();
-        return false;
-    }
-
-    if (!document.isObject())
-    {
-        error = "The project file does not contain a valid JSON object.";
+        error = "Invalid project JSON:\n" + parseError.errorString();
         return false;
     }
 
@@ -204,9 +244,7 @@ bool Project::load(
     loaded.resolutionWidth = resolution["width"].toInt();
     loaded.resolutionHeight = resolution["height"].toInt();
     loaded.gridSize = resolution["grid_size"].toInt();
-
-    loaded.stepsPerSecond =
-        root["steps_per_second"].toInt();
+    loaded.stepsPerSecond = root["steps_per_second"].toInt();
 
     if (loaded.name.trimmed().isEmpty()
         || loaded.resolutionWidth <= 0
@@ -218,7 +256,6 @@ bool Project::load(
         return false;
     }
 
-    // The assets array is optional for compatibility with older M1 projects.
     if (root.contains("assets"))
     {
         if (!root["assets"].isArray())
@@ -227,9 +264,7 @@ bool Project::load(
             return false;
         }
 
-        QJsonArray assetArray = root["assets"].toArray();
-
-        for (const QJsonValue& value : assetArray)
+        for (const QJsonValue& value : root["assets"].toArray())
         {
             if (!value.isObject())
             {
@@ -250,7 +285,6 @@ bool Project::load(
             }
 
             ProjectAsset asset;
-
             asset.id = object["id"].toString();
             asset.name = object["name"].toString();
             asset.type = object["type"].toString();
@@ -267,6 +301,102 @@ bool Project::load(
 
             loaded.assets.append(asset);
         }
+    }
+
+    // Scenes are optional for compatibility with M1/M2 projects.
+    if (root.contains("scenes"))
+    {
+        if (!root["scenes"].isArray())
+        {
+            error = "The project scene registry is invalid.";
+            return false;
+        }
+
+        loaded.scenes.clear();
+
+        for (const QJsonValue& value : root["scenes"].toArray())
+        {
+            if (!value.isObject())
+            {
+                error = "A scene entry is invalid.";
+                return false;
+            }
+
+            QJsonObject object = value.toObject();
+
+            if (!object["id"].isString()
+                || !object["name"].isString()
+                || !object["sprites"].isArray())
+            {
+                error = "A scene is missing required properties.";
+                return false;
+            }
+
+            ProjectScene scene;
+            scene.id = object["id"].toString();
+            scene.name = object["name"].toString();
+
+            if (scene.id.isEmpty() || scene.name.trimmed().isEmpty())
+            {
+                error = "A scene contains invalid values.";
+                return false;
+            }
+
+            for (const QJsonValue& spriteValue :
+                 object["sprites"].toArray())
+            {
+                if (!spriteValue.isObject())
+                {
+                    error = "A scene sprite entry is invalid.";
+                    return false;
+                }
+
+                QJsonObject spriteObject = spriteValue.toObject();
+
+                if (!spriteObject["id"].isString()
+                    || !spriteObject["asset_id"].isString()
+                    || !spriteObject["x"].isDouble()
+                    || !spriteObject["y"].isDouble())
+                {
+                    error = "A scene sprite is missing required properties.";
+                    return false;
+                }
+
+                SceneSpriteInstance sprite;
+                sprite.id = spriteObject["id"].toString();
+                sprite.assetId = spriteObject["asset_id"].toString();
+                sprite.x = spriteObject["x"].toInt();
+                sprite.y = spriteObject["y"].toInt();
+
+                if (sprite.id.isEmpty() || sprite.assetId.isEmpty()
+                    || sprite.x < 0 || sprite.y < 0
+                    || sprite.x >= loaded.resolutionWidth
+                    || sprite.y >= loaded.resolutionHeight)
+                {
+                    error = "A scene sprite contains invalid values.";
+                    return false;
+                }
+
+                if (!loaded.findAsset(sprite.assetId)
+                    || loaded.findAsset(sprite.assetId)->type != "sprite")
+                {
+                    error = "A scene references a missing or invalid sprite asset.";
+                    return false;
+                }
+
+                scene.sprites.append(sprite);
+            }
+
+            loaded.scenes.append(scene);
+        }
+    }
+
+    if (loaded.scenes.isEmpty())
+    {
+        ProjectScene mainScene;
+        mainScene.id = newId();
+        mainScene.name = "Main";
+        loaded.scenes.append(mainScene);
     }
 
     project = loaded;
@@ -305,8 +435,9 @@ bool Project::importAsset(
         return false;
     }
 
-    QFileInfo projectInfo(projectFilePath);
-    QDir projectDirectory(projectInfo.absolutePath());
+    QDir projectDirectory(
+        QFileInfo(projectFilePath).absolutePath()
+    );
 
     if (!projectDirectory.exists()
         && !projectDirectory.mkpath("."))
@@ -321,9 +452,7 @@ bool Project::importAsset(
         return false;
     }
 
-    QDir destinationDirectory(
-        projectDirectory.filePath(folder)
-    );
+    QDir destinationDirectory(projectDirectory.filePath(folder));
 
     QString baseName = sourceInfo.completeBaseName();
     QString fileName = sourceInfo.fileName();
@@ -335,13 +464,10 @@ bool Project::importAsset(
 
     while (QFileInfo::exists(destinationPath))
     {
-        fileName = baseName
-            + "_" + QString::number(counter)
-            + "." + extension;
+        fileName = baseName + "_" + QString::number(counter)
+                   + "." + extension;
 
-        destinationPath =
-            destinationDirectory.filePath(fileName);
-
+        destinationPath = destinationDirectory.filePath(fileName);
         ++counter;
     }
 
@@ -352,18 +478,13 @@ bool Project::importAsset(
     }
 
     ProjectAsset asset;
-
-    asset.id = QUuid::createUuid().toString(
-        QUuid::WithoutBraces
-    );
-
+    asset.id = newId();
     asset.name = sourceInfo.completeBaseName();
     asset.type = assetType;
     asset.path = folder + "/" + fileName;
     asset.format = extension;
 
     assets.append(asset);
-
     return true;
 }
 
@@ -379,15 +500,27 @@ bool Project::removeAsset(
             continue;
 
         const ProjectAsset asset = assets[i];
-
-        const QString expectedDirectory =
-            assetDirectory(asset.type);
+        const QString expectedDirectory = assetDirectory(asset.type);
 
         if (expectedDirectory.isEmpty()
             || !asset.path.startsWith(expectedDirectory + "/"))
         {
             error = "The asset path is invalid.";
             return false;
+        }
+
+        // Do not remove an asset that is still used by a scene.
+        for (const ProjectScene& scene : scenes)
+        {
+            for (const SceneSpriteInstance& sprite : scene.sprites)
+            {
+                if (sprite.assetId == assetId)
+                {
+                    error = "This sprite is still used in a scene. "
+                            "Remove its scene instances first.";
+                    return false;
+                }
+            }
         }
 
         QDir projectDirectory(
@@ -397,9 +530,8 @@ bool Project::removeAsset(
         const QString absolutePath =
             projectDirectory.filePath(asset.path);
 
-        QFileInfo fileInfo(absolutePath);
-
-        if (fileInfo.exists() && !QFile::remove(absolutePath))
+        if (QFileInfo::exists(absolutePath)
+            && !QFile::remove(absolutePath))
         {
             error = "Could not delete the asset file.";
             return false;
