@@ -296,6 +296,13 @@ void VisualProgrammingWindow::setupInterface()
     RackBlockList* dropList = new RackBlockList;
     rackList = dropList;
 
+    dropList->setViewMode(QListView::IconMode);
+    dropList->setIconSize(QSize(32, 32));
+    dropList->setGridSize(QSize(76, 72));
+    dropList->setMovement(QListView::Static);
+    dropList->setResizeMode(QListView::Adjust);
+    dropList->setSpacing(3);
+
     centerLayout->addWidget(rackList);
 
     QPushButton* deleteBlockButton =
@@ -503,32 +510,26 @@ void VisualProgrammingWindow::refreshRacks()
     const SpriteDefinition* sprite =
         project->findSprite(spriteId);
 
-    if (!sprite)
+    for (const SpriteEventRack& rack : project->eventRacks)
     {
-        selectedRackId.clear();
-        refreshBlocks();
-        return;
-    }
+        const bool assigned =
+            sprite && rack.assignedSpriteIds.contains(spriteId);
 
-    for (const QString& rackId : sprite->eventRackIds)
-    {
-        const SpriteEventRack* rack =
-            project->findEventRack(rackId);
-
-        if (!rack)
-            continue;
+        const QString suffix = assigned
+            ? " [Assigned]"
+            : " [Not Assigned]";
 
         rackSelector->addItem(
-            rack->name + " (" + eventDisplayName(rack->eventType) + ")",
-            rack->id
+            rack.name + " (" + eventDisplayName(rack.eventType) +
+                ")" + suffix,
+            rack.id
         );
     }
 
-    const int selectedIndex =
-        rackSelector->findData(selectedRackId);
+    const int index = rackSelector->findData(selectedRackId);
 
-    if (selectedIndex >= 0)
-        rackSelector->setCurrentIndex(selectedIndex);
+    if (index >= 0)
+        rackSelector->setCurrentIndex(index);
     else if (rackSelector->count() > 0)
         rackSelector->setCurrentIndex(0);
 
@@ -559,7 +560,7 @@ void VisualProgrammingWindow::refreshBlocks()
         QListWidgetItem* item =
             new QListWidgetItem(
                 QIcon(iconPath(block.type)),
-                blockDisplayName(block.type),
+                "",
                 rackList
             );
 
