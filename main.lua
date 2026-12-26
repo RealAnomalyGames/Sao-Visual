@@ -1108,6 +1108,8 @@ end
 -- ASSETS
 -- =========================================================
 
+local refreshAssets
+
 local function closeAssetEnumeration()
     if assetEnumeration and assetEnumeration.handle then
         kernel32.FindClose(assetEnumeration.handle)
@@ -1116,7 +1118,7 @@ local function closeAssetEnumeration()
     assetEnumeration = nil
 end
 
-local function refreshAssets()
+refreshAssets = function()
     closeAssetEnumeration()
 
     assets = {}
