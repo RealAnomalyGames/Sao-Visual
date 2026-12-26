@@ -27,6 +27,11 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QSet>
+#include <QMap>
+#include <QLineEdit>
+#include <QListView>
+#include <QAbstractItemView>
+#include <QSize>
 
 namespace
 {
