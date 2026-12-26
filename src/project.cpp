@@ -4,12 +4,9 @@
 #include <QFile>
 #include <QDir>
 #include <QFileInfo>
-#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QUuid>
-#include <QFile>
-#include <QFileInfo>
 
 static QString newId()
 {
@@ -186,10 +183,6 @@ bool Project::addActionBlock(const QString& spriteId,
     block.id = newId();
     block.type = blockType;
 
-    const auto zero = [](const QString& key) {
-        return QJsonValue(0);
-    };
-
     if (blockType == "set_movement")
     {
         block.parameters = {
@@ -317,6 +310,64 @@ bool Project::moveActionBlock(const QString& spriteId,
     return true;
 }
 
+
+SpriteEventRack* Project::findEventRack(
+    const QString& spriteId,
+    const QString& eventType)
+{
+    return findRack(spriteId, eventType);
+}
+
+bool Project::addBlock(
+    const QString& spriteId,
+    const QString& eventType,
+    const QString& blockType)
+{
+    return addActionBlock(spriteId, eventType, blockType);
+}
+
+bool Project::removeBlock(
+    const QString& spriteId,
+    const QString& eventType,
+    const QString& blockId)
+{
+    return removeActionBlock(spriteId, eventType, blockId);
+}
+
+bool Project::moveBlock(
+    const QString& spriteId,
+    const QString& eventType,
+    const QString& blockId,
+    int direction)
+{
+    SpriteEventRack* rack = findRack(spriteId, eventType);
+
+    if (!rack || direction == 0)
+        return false;
+
+    int index = -1;
+
+    for (int i = 0; i < rack->blocks.size(); ++i)
+    {
+        if (rack->blocks[i].id == blockId)
+        {
+            index = i;
+            break;
+        }
+    }
+
+    // The event block at index zero is fixed.
+    if (index <= 0)
+        return false;
+
+    const int target = index + (direction < 0 ? -1 : 1);
+
+    if (target <= 0 || target >= rack->blocks.size())
+        return false;
+
+    return moveActionBlock(spriteId, eventType, index, target);
+}
+
 bool Project::save(const QString& filePath, QString& error) const
 {
     QJsonObject root;
@@ -357,6 +408,7 @@ bool Project::save(const QString& filePath, QString& error) const
             QJsonObject rackObject;
             rackObject["id"] = rack.id;
             rackObject["event_type"] = rack.eventType;
+            rackObject["trigger_target"] = rack.triggerTarget;
 
             QJsonArray blocks;
             for (const VisualBlock& block : rack.blocks)
@@ -476,6 +528,8 @@ bool Project::load(const QString& filePath, Project& project,
             rack.id = rackObject["id"].toString();
             rack.eventType =
                 rackObject["event_type"].toString();
+            rack.triggerTarget =
+                rackObject["trigger_target"].toString();
 
             for (const QJsonValue& blockValue :
                  rackObject["blocks"].toArray())
