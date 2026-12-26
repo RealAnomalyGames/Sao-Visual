@@ -41,6 +41,8 @@ public:
         : QListWidget(parent)
     {
         setDragEnabled(true);
+        setDragDropMode(QAbstractItemView::DragOnly);
+        setDefaultDropAction(Qt::CopyAction);
         setSelectionMode(QAbstractItemView::SingleSelection);
     }
 
