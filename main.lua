@@ -186,11 +186,22 @@ end
 
 local function normalizePath(path)
     path = tostring(path or ""):gsub("/", "\\")
+
+    if path:match("^%a:\\+$") then
+        return path:sub(1, 3)
+    end
+
     return path:gsub("\\+$", "")
 end
 
 local function joinPath(a, b)
-    return normalizePath(a) .. "\\" .. b
+    local base = normalizePath(a)
+
+    if base:sub(-1) == "\\" then
+        return base .. b
+    end
+
+    return base .. "\\" .. b
 end
 
 local function getAttributes(path)
@@ -802,6 +813,7 @@ local function refreshProjects()
     end
 end
 
+local refreshAssets
 
 -- =========================================================
 -- PROJECT MANAGEMENT
@@ -1107,8 +1119,6 @@ end
 -- =========================================================
 -- ASSETS
 -- =========================================================
-
-local refreshAssets
 
 local function closeAssetEnumeration()
     if assetEnumeration and assetEnumeration.handle then
