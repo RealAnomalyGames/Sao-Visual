@@ -1387,20 +1387,24 @@ local function drawAssets()
 
     for i, item in ipairs(categoryNames) do
         local y = 140 + (i - 1) * 45
+        local categoryKey = item[1]
 
         drawPanel(
             20, y, 155, 35,
-            assetCategory == item[1] and colors.selected or colors.panel
+            assetCategory == categoryKey and colors.selected or colors.panel
         )
 
         drawText(item[2], 32, y + 9)
 
         buttons[#buttons + 1] = {
-            x = 205,
+            x = 20,
             y = y,
-            w = 260,
-            h = 30,
-            callback = makeAssetSelectionCallback(filename)
+            w = 155,
+            h = 35,
+            callback = function()
+                assetCategory = categoryKey
+                refreshAssets()
+            end
         }
     end
 
@@ -1428,9 +1432,7 @@ local function drawAssets()
                 y = y,
                 w = 260,
                 h = 30,
-                callback = function()
-                    selectAsset(filename)
-                end
+                callback = makeAssetSelectionCallback(filename)
             }
         end
     end
