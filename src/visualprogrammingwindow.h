@@ -1,17 +1,18 @@
-
 #pragma once
 
 #include "project.h"
 
 #include <QMainWindow>
+#include <QString>
 
 class QComboBox;
+class QFormLayout;
+class QLabel;
 class QListWidget;
 class QListWidgetItem;
-class QFormLayout;
 class QWidget;
-class QLabel;
 
+// Standalone editor for a sprite's six reusable visual-programming racks.
 class VisualProgrammingWindow : public QMainWindow
 {
     Q_OBJECT
@@ -28,34 +29,41 @@ private:
 
     QComboBox* spriteSelector = nullptr;
     QComboBox* rackSelector = nullptr;
+
     QListWidget* blockPalette = nullptr;
     QListWidget* rackBlocks = nullptr;
+
     QWidget* parameterContainer = nullptr;
     QFormLayout* parameterLayout = nullptr;
     QLabel* selectedBlockLabel = nullptr;
 
     QString selectedSpriteId;
-    QString selectedEventType;
+    QString selectedRackId;
     QString selectedBlockId;
 
+    // Interface construction and refresh
     void setupInterface();
     void refreshSprites();
     void refreshRacks();
     void refreshBlocks();
     void refreshParameters();
 
+    // Sprite management
     void createSprite();
     void renameSprite();
     void deleteSprite();
 
+    // Rack block management
     void addBlock(const QString& type);
     void deleteBlock();
     void moveBlockUp();
     void moveBlockDown();
-    void saveParameters();
-
     void selectBlock(QListWidgetItem* item);
 
+    // Block parameter editing
+    void saveParameters();
+
+    // Display helpers
     QString blockDisplayName(const QString& type) const;
     QString blockDescription(const QString& type) const;
     QString eventDisplayName(const QString& type) const;
