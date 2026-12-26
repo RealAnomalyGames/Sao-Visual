@@ -1003,7 +1003,7 @@ local function createProject()
         return
     end
 
-    screen = "editor""
+    screen = "editor"
     modal = nil
     activeField = nil
 
