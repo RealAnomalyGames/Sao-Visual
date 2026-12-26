@@ -32,6 +32,7 @@
 #include <QListView>
 #include <QAbstractItemView>
 #include <QSize>
+#include <functional>
 
 namespace
 {
@@ -142,8 +143,6 @@ protected:
 
 class RackBlockList : public QListWidget
 {
-    Q_OBJECT
-
 public:
     explicit RackBlockList(QWidget* parent = nullptr)
         : QListWidget(parent)
@@ -153,8 +152,7 @@ public:
         setDropIndicatorShown(true);
     }
 
-signals:
-    void blockDropped(const QString& type);
+    std::function<void(const QString&)> onBlockDropped;
 
 protected:
     void dragEnterEvent(QDragEnterEvent* event) override
@@ -177,9 +175,11 @@ protected:
     {
         const QString type = event->mimeData()->text();
 
-        if (actionTypes.contains(type))
+        if (actionTypes().contains(type))
         {
-            emit blockDropped(type);
+            if (onBlockDropped)
+                onBlockDropped(type);
+
             event->acceptProposedAction();
         }
         else
@@ -189,22 +189,24 @@ protected:
     }
 
 private:
-    const QStringList actionTypes = {
-        "set_movement",
-        "set_horizontal_movement",
-        "set_vertical_movement",
-        "set_position",
-        "set_random_position",
-        "play_sound",
-        "create_sprite",
-        "destroy_sprite",
-        "display_message",
-        "sleep",
-        "change_scene",
-        "stop_game"
-    };
+    QStringList actionTypes() const
+    {
+        return {
+            "set_movement",
+            "set_horizontal_movement",
+            "set_vertical_movement",
+            "set_position",
+            "set_random_position",
+            "play_sound",
+            "create_sprite",
+            "destroy_sprite",
+            "display_message",
+            "sleep",
+            "change_scene",
+            "stop_game"
+        };
+    }
 };
-}
 
 VisualProgrammingWindow::VisualProgrammingWindow(
     Project* projectData,
@@ -435,8 +437,11 @@ void VisualProgrammingWindow::setupInterface()
         selectBlock(item);
     });
 
-    connect(dropList, &RackBlockList::blockDropped,
-            this, &VisualProgrammingWindow::addBlock);
+    dropList->onBlockDropped =
+        [this](const QString& type)
+    {
+        addBlock(type);
+    };
 
     setStyleSheet(R"(
         QMainWindow, QWidget {
@@ -686,10 +691,9 @@ void VisualProgrammingWindow::refreshParameters()
         parameterLayout->addRow("Sound", selector);
     }
     else if (type == "create_sprite" ||
-             type == "destroy_sprite")
+         type == "destroy_sprite")
     {
         QComboBox* selector = new QComboBox;
-
         selector->addItem("None", "");
 
         for (const SpriteDefinition& sprite : project->sprites)
@@ -703,6 +707,12 @@ void VisualProgrammingWindow::refreshParameters()
 
         selector->setProperty("parameterKey", "sprite_id");
         parameterLayout->addRow("Sprite", selector);
+
+        if (type == "create_sprite")
+        {
+            addInteger("x", "X Position");
+            addInteger("y", "Y Position");
+        }
     }
     else if (type == "display_message")
     {
@@ -950,5 +960,3 @@ void VisualProgrammingWindow::saveParameters()
         "Block parameters updated."
     );
 }
-
-#include "visualprogrammingwindow.moc"
