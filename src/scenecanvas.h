@@ -1,10 +1,11 @@
-
 #pragma once
 
 #include "project.h"
 
 #include <QWidget>
 #include <QString>
+#include <QPoint>
+#include <QRect>
 
 class QPainter;
 
@@ -17,7 +18,7 @@ public:
 
     void setProject(Project* project, const QString& projectFilePath);
     void setScene(const QString& sceneId);
-    void setPlacementAsset(const QString& assetId);
+    void setPlacementSprite(const QString& spriteId);
 
     QString selectedInstanceId() const;
 
@@ -36,10 +37,10 @@ protected:
 
 private:
     Project* project = nullptr;
+
     QString projectFilePath;
     QString sceneId;
-
-    QString placementAssetId;
+    QString placementSpriteId;
     QString selectedId;
 
     bool dragging = false;
@@ -48,10 +49,11 @@ private:
     QPoint dragOffset;
 
     QRect canvasRect() const;
-    QRect spriteRect(const SceneSpriteInstance& sprite) const;
+    QRect spriteRect(const SceneSpriteInstance& instance) const;
 
     SceneSpriteInstance* findInstance(const QString& id);
     SceneSpriteInstance* instanceAt(const QPoint& position);
+
     QString absoluteAssetPath(const QString& assetId) const;
 
     void drawCanvas(QPainter& painter);
