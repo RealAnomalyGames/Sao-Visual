@@ -13,11 +13,12 @@ typedef void* HANDLE;
 typedef void* HWND;
 typedef void* HINSTANCE;
 typedef void* LPVOID;
-typedef const wchar_t* LPCWSTR;
-typedef wchar_t* LPWSTR;
+typedef const WCHAR* LPCWSTR;
+typedef WCHAR* LPWSTR;
 typedef long LONG;
 typedef long long LPARAM;
 typedef unsigned int UINT;
+typedef unsigned short WCHAR;
 
 typedef struct {
     DWORD lStructSize;
@@ -55,13 +56,33 @@ typedef struct {
 
 int MultiByteToWideChar(
     unsigned int, DWORD, const char*, int,
-    wchar_t*, int
+    WCHAR*, int
 );
 
 int WideCharToMultiByte(
-    unsigned int, DWORD, const wchar_t*, int,
+    unsigned int, DWORD, const WCHAR*, int,
     char*, int, const char*, BOOL*
 );
+
+typedef struct {
+    DWORD dwFileAttributes;
+    DWORD ftCreationTimeLow;
+    DWORD ftCreationTimeHigh;
+    DWORD ftLastAccessTimeLow;
+    DWORD ftLastAccessTimeHigh;
+    DWORD ftLastWriteTimeLow;
+    DWORD ftLastWriteTimeHigh;
+    DWORD nFileSizeHigh;
+    DWORD nFileSizeLow;
+    DWORD dwReserved0;
+    DWORD dwReserved1;
+    WCHAR cFileName[260];
+    WCHAR cAlternateFileName[14];
+} WIN32_FIND_DATAW;
+
+HANDLE FindFirstFileW(LPCWSTR, WIN32_FIND_DATAW*);
+BOOL FindNextFileW(HANDLE, WIN32_FIND_DATAW*);
+BOOL FindClose(HANDLE);
 
 BOOL GetOpenFileNameW(OPENFILENAMEW*);
 LPVOID SHBrowseForFolderW(BROWSEINFOW*);
@@ -104,13 +125,17 @@ local function toWideMulti(value)
     local length = #value
 
     local needed = kernel32.MultiByteToWideChar(
-        65001, 0, value, length, nil, 0
+        CP_UTF8, 0, value, length, nil, 0
     )
+
+    if needed <= 0 then
+        return nil
+    end
 
     local buffer = ffi.new("WCHAR[?]", needed + 2)
 
     kernel32.MultiByteToWideChar(
-        65001, 0, value, length, buffer, needed
+        CP_UTF8, 0, value, length, buffer, needed
     )
 
     buffer[needed] = 0
@@ -236,17 +261,16 @@ local function selectFolder(title)
 end
 
 local function selectFile(title, filter, initialDirectory)
-    local filename = ffi.new("wchar_t[32768]")
+    local filename = ffi.new("WCHAR[32768]")
 
-    local filter = toWideMulti(
-        "Sao Visual Project (*.svproj)\0*.svproj\0"
-        .. "All Files (*.*)\0*.*\0"
-    )
+    local filterWide = toWideMulti(filter)
 
-ofn.lpstrFilter = filter
+    if not filterWide then
+        return nil
+    end
 
-    local filterWide = toWide(filter)
     local titleWide = toWide(title)
+
     local initialWide = initialDirectory
         and toWide(initialDirectory)
         or nil
@@ -789,77 +813,53 @@ local function openProjectBrowser()
     modal = "open"
 end
 
-function refreshAssets()
+local function refreshAssets()
     assets = {}
+
+    selectedAsset = nil
+    assetPreview = nil
+    soundPreview = nil
 
     if not project then
         return
     end
 
     local directory = assetDirectory(assetCategory)
+    local searchPath = toWide(joinPath(directory, "*"))
 
-    local command = "dir"
+    if not searchPath then
+        notify("Invalid asset directory.")
+        return
+    end
 
-    local files = love.filesystem.getDirectoryItems(
-        "assets/" .. assetCategory
-    )
-
-    -- The external project directory is enumerated through Windows.
-    -- FindFirstFileW is used below.
-
-    ffi.cdef[[
-    typedef struct {
-        DWORD dwFileAttributes;
-        DWORD ftCreationTimeLow;
-        DWORD ftCreationTimeHigh;
-        DWORD ftLastAccessTimeLow;
-        DWORD ftLastAccessTimeHigh;
-        DWORD ftLastWriteTimeLow;
-        DWORD ftLastWriteTimeHigh;
-        DWORD nFileSizeHigh;
-        DWORD nFileSizeLow;
-        DWORD dwReserved0;
-        DWORD dwReserved1;
-        wchar_t cFileName[260];
-        wchar_t cAlternateFileName[14];
-    } WIN32_FIND_DATAW;
-
-    HANDLE FindFirstFileW(LPCWSTR, WIN32_FIND_DATAW*);
-    BOOL FindNextFileW(HANDLE, WIN32_FIND_DATAW*);
-    BOOL FindClose(HANDLE);
-    ]]
-
-    local search = toWide(joinPath(directory, "*"))
     local data = ffi.new("WIN32_FIND_DATAW")
-
-    local handle = kernel32.FindFirstFileW(search, data)
+    local handle = kernel32.FindFirstFileW(searchPath, data)
 
     if handle == ffi.cast("HANDLE", -1) then
         return
     end
 
-    repeat
+    while true do
         local filename = fromWide(data.cFileName)
 
         if filename ~= "." and filename ~= ".." then
-            local isDirectory =
-                bit.band(tonumber(data.dwFileAttributes), 0x10) ~= 0
+            local attributes = tonumber(data.dwFileAttributes)
 
-            if not isDirectory then
+            if attributes % 32 < 16 then
                 assets[#assets + 1] = filename
             end
         end
-    until not kernel32.FindNextFileW(handle, data)
+
+        if not kernel32.FindNextFileW(handle, data) then
+            break
+        end
+    end
 
     kernel32.FindClose(handle)
 
     table.sort(assets, function(a, b)
         return a:lower() < b:lower()
     end)
-
-    selectedAsset = nil
-    assetPreview = nil
-    soundPreview = nil
 end
 
 local function importAsset()
