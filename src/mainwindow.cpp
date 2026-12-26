@@ -221,10 +221,12 @@ void MainWindow::setupInterface()
             color: white;
         }
 
-        QDockWidget::title {
+        QDockWidget::title
+        {
             background-color: #000080;
-            color: white;
-            padding: 4px;
+            color: #FFFFFF;
+            padding: 5px;
+            border: 1px solid #404040;
         }
     )";
 
