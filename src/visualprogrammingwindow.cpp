@@ -468,26 +468,37 @@ void VisualProgrammingWindow::refreshBlocks()
 
     if (!project || selectedSpriteId.isEmpty() ||
         selectedRackId.isEmpty())
+    {
+        refreshParameters();
         return;
+    }
 
     SpriteEventRack* rack =
         project->findRack(selectedSpriteId, selectedRackId);
 
     if (!rack)
+    {
+        refreshParameters();
         return;
+    }
 
     for (int i = 0; i < rack->blocks.size(); ++i)
     {
         const VisualBlock& block = rack->blocks[i];
 
         QListWidgetItem* item = new QListWidgetItem(
-            QIcon(iconPath(block.type)), "", rackBlocks);
+            QIcon(iconPath(block.type)),
+            blockDisplayName(block.type)
+        );
 
         item->setData(Qt::UserRole, block.id);
+
         item->setToolTip(
             blockDisplayName(block.type) + "\n\n" +
-            blockDescription(block.type));
+            blockDescription(block.type)
+        );
 
+        rackBlocks->addItem(item);
     }
 
     refreshParameters();
@@ -650,14 +661,27 @@ void VisualProgrammingWindow::saveParameters()
 
 void VisualProgrammingWindow::addBlock(const QString& type)
 {
-    if (!project || selectedSpriteId.isEmpty())
+    if (!project || selectedSpriteId.isEmpty() ||
+        selectedRackId.isEmpty())
+    {
         return;
+    }
 
     if (project->addBlock(
-            selectedSpriteId, selectedRackId, type))
+            selectedSpriteId,
+            selectedRackId,
+            type))
     {
         refreshBlocks();
         emit projectModified();
+    }
+    else
+    {
+        QMessageBox::warning(
+            this,
+            "Unable to Add Block",
+            "The block could not be added to the selected rack."
+        );
     }
 }
 
