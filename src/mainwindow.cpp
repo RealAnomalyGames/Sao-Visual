@@ -308,12 +308,8 @@ void MainWindow::setupMenus()
     QAction* visualProgrammingAction =
         toolsMenu->addAction("Visual Programming");
 
-    connect(
-        visualProgrammingAction,
-        &QAction::triggered,
-        this,
-        &MainWindow::openVisualProgramming
-    );
+    connect(visualProgrammingAction, &QAction::triggered,
+            this, &MainWindow::openVisualProgramming);
 }
 
 void MainWindow::setupAssetDock()
@@ -1576,10 +1572,8 @@ void MainWindow::openVisualProgramming()
     if (!projectOpen)
     {
         QMessageBox::information(
-            this,
-            "Visual Programming",
-            "Open or create a project first."
-        );
+            this, "Visual Programming",
+            "Open or create a project first.");
         return;
     }
 
@@ -1592,31 +1586,21 @@ void MainWindow::openVisualProgramming()
     }
 
     visualProgrammingWindow =
-        new VisualProgrammingWindow(&project, this);
+        new VisualProgrammingWindow(&project);
 
-    visualProgrammingWindow->setAttribute(
-        Qt::WA_DeleteOnClose
-    );
+    visualProgrammingWindow->setAttribute(Qt::WA_DeleteOnClose);
 
-    connect(
-        visualProgrammingWindow,
-        &VisualProgrammingWindow::projectModified,
-        this,
-        [this]()
-        {
-            setModified(true);
-        }
-    );
+    connect(visualProgrammingWindow,
+            &VisualProgrammingWindow::projectModified,
+            this, [this]() {
+        setModified(true);
+    });
 
-    connect(
-        visualProgrammingWindow,
-        &QObject::destroyed,
-        this,
-        [this]()
-        {
-            visualProgrammingWindow = nullptr;
-        }
-    );
+    connect(visualProgrammingWindow,
+            &QObject::destroyed,
+            this, [this]() {
+        visualProgrammingWindow = nullptr;
+    });
 
     visualProgrammingWindow->show();
 }
