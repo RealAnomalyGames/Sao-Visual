@@ -10,16 +10,15 @@ class QListWidget;
 class QListWidgetItem;
 class QFormLayout;
 class QWidget;
+class QLabel;
 
 class VisualProgrammingWindow : public QMainWindow
 {
     Q_OBJECT
 
 public:
-    explicit VisualProgrammingWindow(
-        Project* project,
-        QWidget* parent = nullptr
-    );
+    explicit VisualProgrammingWindow(Project* project,
+                                     QWidget* parent = nullptr);
 
 signals:
     void projectModified();
@@ -29,15 +28,14 @@ private:
 
     QComboBox* spriteSelector = nullptr;
     QComboBox* rackSelector = nullptr;
-    QComboBox* eventSelector = nullptr;
-
-    QListWidget* rackList = nullptr;
     QListWidget* blockPalette = nullptr;
-
+    QListWidget* rackBlocks = nullptr;
     QWidget* parameterContainer = nullptr;
     QFormLayout* parameterLayout = nullptr;
+    QLabel* selectedBlockLabel = nullptr;
 
-    QString selectedRackId;
+    QString selectedSpriteId;
+    QString selectedEventType;
     QString selectedBlockId;
 
     void setupInterface();
@@ -46,18 +44,20 @@ private:
     void refreshBlocks();
     void refreshParameters();
 
-    void createRack();
-    void deleteRack();
-    void assignRack();
-    void unassignRack();
+    void createSprite();
+    void renameSprite();
+    void deleteSprite();
 
     void addBlock(const QString& type);
     void deleteBlock();
+    void moveBlockUp();
+    void moveBlockDown();
     void saveParameters();
 
     void selectBlock(QListWidgetItem* item);
 
-    QString blockDescription(const QString& type) const;
     QString blockDisplayName(const QString& type) const;
+    QString blockDescription(const QString& type) const;
     QString eventDisplayName(const QString& type) const;
+    QString iconPath(const QString& type) const;
 };
