@@ -126,10 +126,10 @@ VisualProgrammingWindow::VisualProgrammingWindow(
     refreshSprites();
 }
 
-QString VisualProgrammingWindow::iconPath(const QString& type) const
+QString VisualProgrammingWindow::iconPath(
+    const QString& type) const
 {
-    return QDir(QApplication::applicationDirPath())
-        .filePath("assets/blocks/" + type + ".png");
+    return ":/assets/blocks/" + type + ".png";
 }
 
 QString VisualProgrammingWindow::blockDisplayName(
