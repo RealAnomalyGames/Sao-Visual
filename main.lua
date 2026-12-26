@@ -501,6 +501,7 @@ local assets = {}
 local selectedAsset = nil
 local assetPreview = nil
 local soundPreview = nil
+local assetEnumeration = nil
 
 local assetScroll = 0
 
@@ -805,10 +806,21 @@ end
 -- ASSETS
 -- =========================================================
 
+local function closeAssetEnumeration()
+    if assetEnumeration and assetEnumeration.handle then
+        kernel32.FindClose(assetEnumeration.handle)
+    end
+
+    assetEnumeration = nil
+end
+
 local function refreshAssets()
+    closeAssetEnumeration()
+
     assets = {}
     selectedAsset = nil
     assetPreview = nil
+    assetScroll = 0
 
     if soundPreview then
         soundPreview:stop()
@@ -820,362 +832,79 @@ local function refreshAssets()
     end
 
     local directory = assetDirectory(assetCategory)
-    local entries, err = listDirectory(directory)
+    local search = toWide(joinPath(directory, "*"))
 
-    if err then
-        notify(err)
+    if not search then
+        notify("Invalid asset directory.")
         return
     end
 
-    for _, entry in ipairs(entries) do
-        if not entry.isDirectory then
-            assets[#assets + 1] = entry.name
+    local data = ffi.new("WIN32_FIND_DATAW")
+    local handle = kernel32.FindFirstFileW(search, data)
+
+    if handle == INVALID_HANDLE then
+        local errorCode = tonumber(kernel32.GetLastError())
+
+        if errorCode ~= 2 and errorCode ~= 3 then
+            notify("Could not open asset directory. Windows error: "
+                .. tostring(errorCode))
         end
-    end
 
-    table.sort(assets, function(a, b)
-        return a:lower() < b:lower()
-    end)
-
-    assetScroll = 0
-end
-
-local function loadProjectFromFile(path)
-    path = normalizePath(path)
-
-    local content, readError = readFile(path)
-
-    if not content then
-        notify(readError or "Could not read project.")
-        return false
-    end
-
-    local loaded, parseError = parseProject(content)
-
-    if not loaded then
-        notify(parseError)
-        return false
-    end
-
-    local parent = path:match("^(.*)\\[^\\]+$")
-
-    if not parent then
-        notify("Could not determine the project directory.")
-        return false
-    end
-
-    loaded.path = normalizePath(parent)
-
-    project = loaded
-    screen = "editor"
-    modal = nil
-    activeField = nil
-
-    rememberProject(project.path)
-
-    notify("Project opened successfully.")
-    return true
-end
-
-local function loadProject()
-    local filter =
-        "Sao Visual Projects\0*.svproj\0All Files\0*.*\0\0"
-
-    local path = selectFile(
-        "Open Sao Visual Project",
-        filter
-    )
-
-    if path then
-        loadProjectFromFile(path)
-    end
-end
-
-local function createProject()
-    local name = fields.name or ""
-    local folder = sanitizeName(name)
-    local parent = normalizePath(fields.directory or "")
-
-    if folder == "" then
-        notify("Enter a valid project name.")
         return
     end
 
-    if #folder > 64 then
-        notify("Project names must be 64 characters or fewer.")
-        return
-    end
-
-    if parent == "" or not directoryExists(parent) then
-        notify("Select an existing project parent directory.")
-        return
-    end
-
-    local path = joinPath(parent, folder)
-
-    if pathExists(path) then
-        notify("A folder with that project name already exists.")
-        return
-    end
-
-    local directories = {
-        path,
-        joinPath(path, "assets"),
-        joinPath(path, "assets\\sprites"),
-        joinPath(path, "assets\\backgrounds"),
-        joinPath(path, "assets\\sounds"),
-        joinPath(path, "scenes"),
-        joinPath(path, "scripts"),
-        joinPath(path, "data")
+    assetEnumeration = {
+        handle = handle,
+        data = data,
+        finished = false
     }
 
-    for _, directory in ipairs(directories) do
-        if not makeDirectory(directory) then
-            notify("Could not create directory: " .. directory)
-            return
+    -- Process the first result immediately.
+    local name = fromWide(data.cFileName)
+
+    if name ~= "." and name ~= ".." then
+        local attributes = tonumber(data.dwFileAttributes)
+
+        if bit.band(attributes, FILE_ATTRIBUTE_DIRECTORY) == 0 then
+            assets[#assets + 1] = name
         end
     end
-
-    project = {
-        name = name,
-        folder = folder,
-        path = path,
-        author = fields.author or "",
-        description = fields.description or "",
-        version = (fields.version or "") ~= ""
-            and fields.version or "1.0.0",
-        gridWidth = 20,
-        gridHeight = 16,
-        stepsPerSecond = 10
-    }
-
-    if not saveProject(false) then
-        project = nil
-        notify("Could not save the new project.")
-        return
-    end
-
-    screen = "editor"
-    modal = nil
-    activeField = nil
-
-    rememberProject(path)
-    refreshProjects()
-
-    notify("New project created successfully.")
 end
 
-local function importAsset()
-    if not project then
+local function advanceAssetEnumeration()
+    if not assetEnumeration then
         return
     end
 
-    local category = categories[assetCategory]
-
-    local path = selectFile(
-        "Import " .. category.label,
-        category.filter,
-        project.path
-    )
-
-    if not path then
-        return
-    end
-
-    local filename = path:match("([^\\]+)$")
-
-    if not filename then
-        notify("Invalid asset filename.")
-        return
-    end
-
-    local extension = filename:match("%.([^%.]+)$")
-
-    if not extension then
-        notify("Unsupported asset format.")
-        return
-    end
-
-    extension = extension:lower()
-
-    local valid = false
-
-    if assetCategory == "sounds" then
-        valid = extension == "wav"
-            or extension == "mp3"
-            or extension == "ogg"
-    else
-        valid = extension == "png"
-            or extension == "bmp"
-            or extension == "gif"
-    end
-
-    if not valid then
-        notify("This file type is not supported in this category.")
-        return
-    end
-
-    local destination = joinPath(
-        assetDirectory(assetCategory),
-        filename
-    )
-
-    if pathExists(destination) then
-        notify("An asset with that filename already exists.")
-        return
-    end
-
-    if not copyFile(path, destination) then
-        notify("Could not import asset. Windows error: "
-            .. tostring(kernel32.GetLastError()))
-        return
-    end
-
-    refreshAssets()
-    notify("Asset imported successfully.")
-end
-
-local function selectAsset(filename)
-    selectedAsset = filename
-    assetPreview = nil
-
-    if soundPreview then
-        soundPreview:stop()
-        soundPreview = nil
-    end
-
-    local path = joinPath(assetDirectory(assetCategory), filename)
-
-    if assetCategory == "sounds" then
-        local data, err = readFile(path)
-
-        if not data then
-            notify(err)
-            return
-        end
-
-        local success, fileData = pcall(
-            love.filesystem.newFileData,
-            data,
-            filename
+    -- Limit work to 100 entries per frame.
+    for i = 1, 100 do
+        local success = kernel32.FindNextFileW(
+            assetEnumeration.handle,
+            assetEnumeration.data
         )
 
         if not success then
-            notify("Could not prepare audio file.")
+            closeAssetEnumeration()
+
+            table.sort(assets, function(a, b)
+                return a:lower() < b:lower()
+            end)
+
             return
         end
 
-        local loaded, source = pcall(
-            love.audio.newSource,
-            fileData,
-            "static"
-        )
+        local name = fromWide(assetEnumeration.data.cFileName)
 
-        if loaded then
-            soundPreview = source
-        else
-            notify("Could not decode audio file.")
+        if name ~= "." and name ~= ".." then
+            local attributes = tonumber(
+                assetEnumeration.data.dwFileAttributes
+            )
+
+            if bit.band(attributes, FILE_ATTRIBUTE_DIRECTORY) == 0 then
+                assets[#assets + 1] = name
+            end
         end
-
-        return
     end
-
-    local extension = filename:match("%.([^%.]+)$")
-    extension = extension and extension:lower() or ""
-
-    if extension == "gif" then
-        return
-    end
-
-    local data, err = readFile(path)
-
-    if not data then
-        notify(err)
-        return
-    end
-
-    local success, fileData = pcall(
-        love.filesystem.newFileData,
-        data,
-        filename
-    )
-
-    if not success then
-        notify("Could not read image data.")
-        return
-    end
-
-    local loaded, image = pcall(
-        love.graphics.newImage,
-        fileData
-    )
-
-    if loaded then
-        assetPreview = image
-    else
-        notify("Could not decode image.")
-    end
-end
-
-local function renameAsset()
-    if not selectedAsset then
-        notify("Select an asset first.")
-        return
-    end
-
-    fields.rename = selectedAsset
-    activeField = "rename"
-    modal = "rename"
-end
-
-local function confirmRename()
-    local newName = (fields.rename or ""):gsub("[/\\:*?\"<>|]", "")
-
-    if newName == "" then
-        notify("Enter a valid filename.")
-        return
-    end
-
-    if not newName:match("%.[%w]+$") then
-        local extension = selectedAsset:match("%.[%w]+$")
-        newName = newName .. (extension or "")
-    end
-
-    local oldPath = joinPath(assetDirectory(assetCategory), selectedAsset)
-    local newPath = joinPath(assetDirectory(assetCategory), newName)
-
-    if pathExists(newPath) then
-        notify("An asset with that name already exists.")
-        return
-    end
-
-    if not moveFile(oldPath, newPath) then
-        notify("Could not rename asset.")
-        return
-    end
-
-    modal = nil
-    activeField = nil
-
-    refreshAssets()
-    notify("Asset renamed successfully.")
-end
-
-local function deleteAsset()
-    if not selectedAsset then
-        notify("Select an asset first.")
-        return
-    end
-
-    local path = joinPath(assetDirectory(assetCategory), selectedAsset)
-
-    if not deleteFile(path) then
-        notify("Could not delete asset.")
-        return
-    end
-
-    refreshAssets()
-    notify("Asset deleted successfully.")
 end
 
 -- =========================================================
@@ -1597,6 +1326,8 @@ function love.update(dt)
     if notificationTimer > 0 then
         notificationTimer = math.max(0, notificationTimer - dt)
     end
+
+    advanceAssetEnumeration()
 end
 
 function love.draw()
@@ -1725,6 +1456,8 @@ function love.keypressed(key)
 end
 
 function love.quit()
+    closeAssetEnumeration()
+
     if soundPreview then
         soundPreview:stop()
     end
