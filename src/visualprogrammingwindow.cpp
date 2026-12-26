@@ -31,6 +31,7 @@
 #include <QApplication>
 #include <QStyle>
 #include <functional>
+#include <QAbstractScrollArea>
 
 class BlockPalette : public QListWidget
 {
