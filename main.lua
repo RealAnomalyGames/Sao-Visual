@@ -567,6 +567,8 @@ local function parseProject(data)
     return p
 end
 
+local refreshAssets
+
 local function projectFile()
     return joinPath(project.path, "project" .. PROJECT_EXTENSION)
 end
@@ -813,7 +815,7 @@ local function openProjectBrowser()
     modal = "open"
 end
 
-local function refreshAssets()
+refreshAssets = function()
     assets = {}
 
     selectedAsset = nil
