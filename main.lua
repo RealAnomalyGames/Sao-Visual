@@ -358,14 +358,21 @@ local function listDirectory(path)
     local search = toWide(joinPath(path, "*"))
 
     if not search then
-        return results
+        return results, "Invalid directory path."
     end
 
     local data = ffi.new("WIN32_FIND_DATAW")
     local handle = kernel32.FindFirstFileW(search, data)
 
     if handle == INVALID_HANDLE then
-        return results
+        local errorCode = tonumber(kernel32.GetLastError())
+
+        if errorCode == 2 or errorCode == 3 then
+            return results
+        end
+
+        return results, "Could not enumerate directory. Windows error: "
+            .. tostring(errorCode)
     end
 
     while true do
@@ -392,7 +399,6 @@ local function listDirectory(path)
 
     return results
 end
-
 -- =========================================================
 -- WINDOWS FILE AND FOLDER DIALOGS
 -- =========================================================
