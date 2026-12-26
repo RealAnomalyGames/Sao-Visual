@@ -813,7 +813,7 @@ local function refreshProjects()
     end
 end
 
-local 
+local assetNamesSeen = {}
 
 -- =========================================================
 -- PROJECT MANAGEMENT
