@@ -805,7 +805,9 @@ local function mountProject()
         return false
     end
 
-    if mountedProjectPath == project.path then
+    local mountPath = project.path:gsub("\\", "/")
+
+    if mountedProjectPath == mountPath then
         return true
     end
 
@@ -815,7 +817,7 @@ local function mountProject()
     end
 
     local success = love.filesystem.mount(
-        project.path,
+        mountPath,
         "svproject"
     )
 
@@ -824,7 +826,7 @@ local function mountProject()
         return false
     end
 
-    mountedProjectPath = project.path
+    mountedProjectPath = mountPath
     return true
 end
 
