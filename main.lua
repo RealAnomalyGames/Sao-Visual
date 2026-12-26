@@ -497,13 +497,13 @@ local notificationTimer = 0
 local scroll = 0
 
 local assetCategory = "sprites"
-local  = {}
+local assets = {}
 local selectedAsset = nil
 local assetPreview = nil
 local soundPreview = nil
 local assetEnumeration = nil
 
-local croll = 0
+local assetScroll = 0
 
 local colors = {
     background = {0.72, 0.72, 0.72},
