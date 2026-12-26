@@ -464,146 +464,6 @@ void MainWindow::setupSceneDock()
             this, &MainWindow::showSelectedScene);
 }
 
-void MainWindow::setupProgrammingDock()
-{
-    programmingDock =
-        new QDockWidget("Visual Programming", this);
-
-    programmingDock->setObjectName("VisualProgrammingDock");
-
-    QWidget* content = new QWidget(programmingDock);
-    QVBoxLayout* layout = new QVBoxLayout(content);
-
-    QLabel* spriteLabel =
-        new QLabel("Selected Sprite Programming");
-
-    QLabel* eventLabelWidget =
-        new QLabel("Event Rack");
-
-    eventCombo = new QComboBox(content);
-
-    eventCombo->addItems({
-        "On Create",
-        "On Step",
-        "On Destroy",
-        "On Mouse",
-        "On Keyboard",
-        "On Collision"
-    });
-
-    QLabel* targetLabel =
-        new QLabel("Event Target (Mouse button, key, or sprite)");
-
-    triggerTargetEdit = new QLineEdit(content);
-
-    blockList = new QListWidget(content);
-
-    QLabel* actionLabelWidget =
-        new QLabel("Add Action Block");
-
-    blockTypeCombo = new QComboBox(content);
-
-    for (const QString& type : actionTypes())
-        blockTypeCombo->addItem(actionLabel(type), type);
-
-    QLabel* parametersLabel =
-        new QLabel("Block Parameters (JSON)");
-
-    parameterEditor = new QPlainTextEdit(content);
-    parameterEditor->setPlaceholderText(
-        "{\n"
-        "    \"speed\": 5,\n"
-        "    \"relevant\": false\n"
-        "}"
-    );
-
-    parameterEditor->setMinimumHeight(120);
-
-    QPushButton* addBlockButton =
-        new QPushButton("Add Block");
-
-    QPushButton* saveParametersButton =
-        new QPushButton("Save Block Parameters");
-
-    QPushButton* deleteBlockButton =
-        new QPushButton("Delete Block");
-
-    QPushButton* moveUpButton =
-        new QPushButton("Move Block Up");
-
-    QPushButton* moveDownButton =
-        new QPushButton("Move Block Down");
-
-    layout->addWidget(spriteLabel);
-    layout->addWidget(eventLabelWidget);
-    layout->addWidget(eventCombo);
-    layout->addWidget(targetLabel);
-    layout->addWidget(triggerTargetEdit);
-    layout->addWidget(blockList);
-    layout->addWidget(actionLabelWidget);
-    layout->addWidget(blockTypeCombo);
-    layout->addWidget(parametersLabel);
-    layout->addWidget(parameterEditor);
-    layout->addWidget(addBlockButton);
-    layout->addWidget(saveParametersButton);
-    layout->addWidget(deleteBlockButton);
-    layout->addWidget(moveUpButton);
-    layout->addWidget(moveDownButton);
-
-    content->setLayout(layout);
-    programmingDock->setWidget(content);
-
-    addDockWidget(Qt::RightDockWidgetArea, programmingDock);
-
-    connect(eventCombo, &QComboBox::currentTextChanged,
-            this, [this](const QString& text)
-    {
-        selectedEventType = eventFromLabel(text);
-        refreshProgrammingEditor();
-    });
-
-    connect(blockList, &QListWidget::currentRowChanged,
-            this, [this](int row)
-    {
-        if (!projectOpen || row < 0)
-        {
-            parameterEditor->clear();
-            return;
-        }
-
-        SpriteEventRack* rack =
-            project.findEventRack(selectedSpriteId, selectedEventType);
-
-        if (!rack || row >= rack->blocks.size())
-            return;
-
-        const VisualBlock& block = rack->blocks[row];
-
-        parameterEditor->setPlainText(
-            QJsonDocument(block.parameters)
-                .toJson(QJsonDocument::Indented)
-        );
-    });
-
-    connect(addBlockButton, &QPushButton::clicked,
-            this, &MainWindow::addProgrammingBlock);
-
-    connect(saveParametersButton, &QPushButton::clicked,
-            this, &MainWindow::saveBlockParameters);
-
-    connect(deleteBlockButton, &QPushButton::clicked,
-            this, &MainWindow::deleteProgrammingBlock);
-
-    connect(moveUpButton, &QPushButton::clicked,
-            this, [this]() { moveProgrammingBlock(-1); });
-
-    connect(moveDownButton, &QPushButton::clicked,
-            this, [this]() { moveProgrammingBlock(1); });
-
-    connect(triggerTargetEdit, &QLineEdit::editingFinished,
-            this, &MainWindow::saveEventTrigger);
-}
-
 void MainWindow::updateWindowTitle()
 {
     QString title = "Sao Visual";
@@ -651,7 +511,6 @@ void MainWindow::updateWorkspace()
     refreshAssetExplorer();
     refreshSpriteExplorer();
     refreshSceneExplorer();
-    refreshProgrammingEditor();
 
     updateWindowTitle();
 }
@@ -749,48 +608,6 @@ void MainWindow::refreshSceneExplorer()
     }
 }
 
-void MainWindow::refreshProgrammingEditor()
-{
-    blockList->clear();
-    triggerTargetEdit->clear();
-
-    if (!projectOpen || selectedSpriteId.isEmpty())
-    {
-        parameterEditor->clear();
-        return;
-    }
-
-    SpriteDefinition* sprite =
-        project.findSprite(selectedSpriteId);
-
-    if (!sprite)
-    {
-        parameterEditor->clear();
-        return;
-    }
-
-    SpriteEventRack* rack =
-        project.findEventRack(selectedSpriteId, selectedEventType);
-
-    if (!rack)
-        return;
-
-    triggerTargetEdit->setText(rack->triggerTarget);
-
-    for (const VisualBlock& block : rack->blocks)
-    {
-        const QString label =
-            actionLabel(block.type);
-
-        QListWidgetItem* item =
-            new QListWidgetItem(label, blockList);
-
-        item->setData(Qt::UserRole, block.id);
-    }
-
-    parameterEditor->clear();
-}
-
 void MainWindow::showSelectedAsset(
     QTreeWidgetItem* item,
     int
@@ -826,7 +643,6 @@ void MainWindow::showSelectedSprite(
     selectedSpriteId =
         item->data(0, Qt::UserRole).toString();
 
-    refreshProgrammingEditor();
 }
 
 void MainWindow::showSelectedScene(
@@ -994,7 +810,6 @@ void MainWindow::createSprite()
     selectedSpriteId = sprite->id;
 
     refreshSpriteExplorer();
-    refreshProgrammingEditor();
 
     setModified(true);
 }
@@ -1081,7 +896,6 @@ void MainWindow::deleteSprite()
     selectedSpriteId.clear();
 
     refreshSpriteExplorer();
-    refreshProgrammingEditor();
 
     setModified(true);
 }
@@ -1239,156 +1053,6 @@ void MainWindow::deleteScene()
 
     refreshSceneExplorer();
     setModified(true);
-}
-
-void MainWindow::addProgrammingBlock()
-{
-    if (!projectOpen || selectedSpriteId.isEmpty())
-        return;
-
-    const QString type =
-        blockTypeCombo->currentData().toString();
-
-    if (!project.addBlock(
-            selectedSpriteId,
-            selectedEventType,
-            type))
-    {
-        QMessageBox::warning(
-            this,
-            "Visual Programming",
-            "Could not add the selected block."
-        );
-        return;
-    }
-
-    refreshProgrammingEditor();
-
-    SpriteEventRack* rack =
-        project.findEventRack(selectedSpriteId, selectedEventType);
-
-    if (rack && !rack->blocks.isEmpty())
-    {
-        blockList->setCurrentRow(rack->blocks.size() - 1);
-    }
-
-    setModified(true);
-}
-
-void MainWindow::deleteProgrammingBlock()
-{
-    if (!projectOpen || selectedSpriteId.isEmpty())
-        return;
-
-    const int row = blockList->currentRow();
-
-    SpriteEventRack* rack =
-        project.findEventRack(selectedSpriteId, selectedEventType);
-
-    if (!rack || row < 0 || row >= rack->blocks.size())
-        return;
-
-    const QString id = rack->blocks[row].id;
-
-    if (!project.removeBlock(
-            selectedSpriteId,
-            selectedEventType,
-            id))
-    {
-        return;
-    }
-
-    refreshProgrammingEditor();
-    setModified(true);
-}
-
-void MainWindow::moveProgrammingBlock(int direction)
-{
-    if (!projectOpen || selectedSpriteId.isEmpty())
-        return;
-
-    const int row = blockList->currentRow();
-
-    SpriteEventRack* rack =
-        project.findEventRack(selectedSpriteId, selectedEventType);
-
-    if (!rack || row < 0 || row >= rack->blocks.size())
-        return;
-
-    const QString id = rack->blocks[row].id;
-
-    if (!project.moveBlock(
-            selectedSpriteId,
-            selectedEventType,
-            id,
-            direction))
-    {
-        return;
-    }
-
-    refreshProgrammingEditor();
-
-    blockList->setCurrentRow(row + (direction < 0 ? -1 : 1));
-
-    setModified(true);
-}
-
-void MainWindow::saveBlockParameters()
-{
-    if (!projectOpen || selectedSpriteId.isEmpty())
-        return;
-
-    const int row = blockList->currentRow();
-
-    SpriteEventRack* rack =
-        project.findEventRack(selectedSpriteId, selectedEventType);
-
-    if (!rack || row < 0 || row >= rack->blocks.size())
-        return;
-
-    QJsonParseError parseError;
-
-    const QJsonDocument document =
-        QJsonDocument::fromJson(
-            parameterEditor->toPlainText().toUtf8(),
-            &parseError
-        );
-
-    if (parseError.error != QJsonParseError::NoError
-        || !document.isObject())
-    {
-        QMessageBox::warning(
-            this,
-            "Invalid Parameters",
-            "Enter a valid JSON object for the block parameters."
-        );
-        return;
-    }
-
-    rack->blocks[row].parameters = document.object();
-
-    setModified(true);
-    statusBar()->showMessage("Block parameters saved.", 3000);
-}
-
-void MainWindow::saveEventTrigger()
-{
-    if (!projectOpen || selectedSpriteId.isEmpty())
-        return;
-
-    SpriteEventRack* rack =
-        project.findEventRack(selectedSpriteId, selectedEventType);
-
-    if (!rack)
-        return;
-
-    const QString value = triggerTargetEdit->text().trimmed();
-
-    if (rack->triggerTarget != value)
-    {
-        rack->triggerTarget = value;
-        setModified(true);
-    }
 }
 
 bool MainWindow::confirmDiscardChanges()
