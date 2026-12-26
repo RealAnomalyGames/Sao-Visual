@@ -1033,7 +1033,7 @@ local function importAsset()
         return
     end
 
-    ()
+    refreshAssets()
     notify("Asset imported successfully.")
 end
 
