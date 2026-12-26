@@ -807,7 +807,7 @@ end
 -- GAME 
 -- =========================================================
 
-local function openGame()
+local function openGameProperties()
     if not project then
         return
     end
@@ -833,7 +833,7 @@ local function openGame()
     }
 
     activeField = nil
-    screen = ""
+    screen = "properties"
 end
 
 local function switchResolutionMode(mode)
@@ -891,7 +891,7 @@ local function readPositiveInteger(value, minimum, maximum)
     return number
 end
 
-local function applyGame()
+local function applyGameProperties()
     if not project then
         return
     end
