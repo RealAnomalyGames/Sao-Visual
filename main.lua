@@ -476,6 +476,7 @@ end
 local screen = "home"
 local project = nil
 local projects = {}
+local mountedProjectPath = nil
 
 local font
 local smallFont
@@ -799,6 +800,34 @@ end
 -- ASSETS
 -- =========================================================
 
+local function mountProject()
+    if not project then
+        return false
+    end
+
+    if mountedProjectPath == project.path then
+        return true
+    end
+
+    if mountedProjectPath then
+        love.filesystem.unmount(mountedProjectPath)
+        mountedProjectPath = nil
+    end
+
+    local success = love.filesystem.mount(
+        project.path,
+        "svproject"
+    )
+
+    if not success then
+        notify("Could not mount project directory.")
+        return false
+    end
+
+    mountedProjectPath = project.path
+    return true
+end
+
 local function refreshAssets()
     assets = {}
     selectedAsset = nil
@@ -813,11 +842,29 @@ local function refreshAssets()
         return
     end
 
-    local entries = listDirectory(assetDirectory(assetCategory))
+    if not mountProject() then
+        return
+    end
 
-    for _, entry in ipairs(entries) do
-        if not entry.isDirectory then
-            assets[#assets + 1] = entry.name
+    local directory = "svproject/assets/" .. assetCategory
+
+    local success, entries = pcall(
+        love.filesystem.getDirectoryItems,
+        directory
+    )
+
+    if not success then
+        notify("Could not read asset directory.")
+        return
+    end
+
+    for _, filename in ipairs(entries) do
+        local info = love.filesystem.getInfo(
+            directory .. "/" .. filename
+        )
+
+        if info and info.type == "file" then
+            assets[#assets + 1] = filename
         end
     end
 
@@ -855,6 +902,12 @@ local function loadProjectFromFile(path)
     loaded.path = normalizePath(parent)
 
     project = loaded
+
+    if not mountProject() then
+        project = nil
+        return false
+    end
+
     screen = "editor"
     modal = nil
     activeField = nil
@@ -943,7 +996,12 @@ local function createProject()
         return
     end
 
-    screen = "editor"
+    if not mountProject() then
+        project = nil
+        return
+    end
+
+    screen = "editor""
     modal = nil
     activeField = nil
 
