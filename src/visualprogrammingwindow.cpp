@@ -1,8 +1,6 @@
 
 #include "visualprogrammingwindow.h"
 
-#include <QApplication>
-#include <functional>
 #include <QComboBox>
 #include <QListWidget>
 #include <QListWidgetItem>
@@ -31,6 +29,7 @@
 #include <QJsonValue>
 #include <QApplication>
 #include <QStyle>
+#include <functional>
 
 class BlockPalette : public QListWidget
 {
@@ -49,7 +48,7 @@ public:
     }
 
 protected:
-    QMimeData* mimeData(const QList<QListWidgetItem*>& items) const override
+    QMimeData* mimeData(const QList<QListWidgetItem*> items) const override
     {
         QMimeData* mime = new QMimeData;
 
@@ -100,7 +99,7 @@ protected:
     {
         const QString type = event->mimeData()->text();
 
-        if (Project::actionTypes().contains(type))
+        if ((Project::actionTypes().contains(type) || Project::eventTypes().contains(type)))
         {
             if (onBlockDropped)
                 onBlockDropped(type);
@@ -128,21 +127,6 @@ QString VisualProgrammingWindow::iconPath(const QString& type) const
 {
     return QDir(QApplication::applicationDirPath())
         .filePath("assets/blocks/" + type + ".png");
-}
-
-QString VisualProgrammingWindow::eventDisplayName(
-    const QString& type) const
-{
-    static const QMap<QString, QString> names = {
-        {"on_create", "On Create"},
-        {"on_step", "On Step"},
-        {"on_destroy", "On Destroy"},
-        {"on_mouse", "On Mouse"},
-        {"on_keyboard", "On Keyboard"},
-        {"on_collision", "On Collision"}
-    };
-
-    return names.value(type, type);
 }
 
 QString VisualProgrammingWindow::blockDisplayName(
@@ -224,14 +208,14 @@ void VisualProgrammingWindow::setupInterface()
 
     leftLayout->addWidget(spriteGroup);
 
-    QGroupBox* rackGroup = new QGroupBox("Event Racks");
+    QGroupBox* rackGroup = new QGroupBox("Programming Racks");
     QVBoxLayout* rackLayout = new QVBoxLayout(rackGroup);
 
     rackSelector = new QComboBox;
     rackLayout->addWidget(rackSelector);
 
     QLabel* rackHint = new QLabel(
-        "Each sprite always has six event racks.");
+        "Each sprite has six reusable programming racks.");
     rackHint->setWordWrap(true);
     rackLayout->addWidget(rackHint);
 
@@ -245,20 +229,20 @@ void VisualProgrammingWindow::setupInterface()
     paletteLayout->addWidget(blockPalette);
 
     QLabel* paletteHint = new QLabel(
-        "Drag an action block into the selected rack.");
+        "Drag any event or action block into the selected rack.");
     paletteHint->setWordWrap(true);
     paletteLayout->addWidget(paletteHint);
 
     middleLayout->addWidget(paletteGroup);
 
-    QGroupBox* rackBlocksGroup = new QGroupBox("Selected Event Rack");
+    QGroupBox* rackBlocksGroup = new QGroupBox("Selected Programming Rack");
     QVBoxLayout* rackBlocksLayout = new QVBoxLayout(rackBlocksGroup);
 
     rackBlocks = new RackBlockList;
     rackBlocksLayout->addWidget(rackBlocks);
 
     QPushButton* deleteBlockButton =
-        new QPushButton("Remove Selected Action");
+        new QPushButton("Remove Selected Block");
 
     QPushButton* upButton = new QPushButton("Move Up");
     QPushButton* downButton = new QPushButton("Move Down");
@@ -345,7 +329,7 @@ void VisualProgrammingWindow::setupInterface()
     connect(rackSelector,
             qOverload<int>(&QComboBox::currentIndexChanged),
             this, [this](int) {
-        selectedEventType =
+        selectedRackId =
             rackSelector->currentData().toString();
         refreshBlocks();
     });
@@ -379,7 +363,9 @@ void VisualProgrammingWindow::setupInterface()
         addBlock(type);
     };
 
-    for (const QString& type : Project::actionTypes())
+    QStringList allTypes = Project::eventTypes();
+    allTypes.append(Project::actionTypes());
+    for (const QString& type : allTypes)
     {
         QListWidgetItem* item = new QListWidgetItem(
             QIcon(iconPath(type)), "", blockPalette);
@@ -419,15 +405,16 @@ void VisualProgrammingWindow::refreshRacks()
 {
     rackSelector->clear();
 
-    for (const QString& type : Project::eventTypes())
-    {
-        rackSelector->addItem(eventDisplayName(type), type);
+    const SpriteDefinition* sprite = project ? project->findSprite(selectedSpriteId) : nullptr;
+    if (sprite) {
+        for (int i = 0; i < sprite->racks.size(); ++i)
+            rackSelector->addItem(QString("Rack %1").arg(i + 1), sprite->racks[i].id);
     }
 
     if (rackSelector->count() > 0)
     {
         rackSelector->setCurrentIndex(0);
-        selectedEventType =
+        selectedRackId =
             rackSelector->currentData().toString();
     }
 
@@ -440,11 +427,11 @@ void VisualProgrammingWindow::refreshBlocks()
     selectedBlockId.clear();
 
     if (!project || selectedSpriteId.isEmpty() ||
-        selectedEventType.isEmpty())
+        selectedRackId.isEmpty())
         return;
 
     SpriteEventRack* rack =
-        project->findRack(selectedSpriteId, selectedEventType);
+        project->findRack(selectedSpriteId, selectedRackId);
 
     if (!rack)
         return;
@@ -461,13 +448,6 @@ void VisualProgrammingWindow::refreshBlocks()
             blockDisplayName(block.type) + "\n\n" +
             blockDescription(block.type));
 
-        if (i == 0)
-        {
-            item->setFlags(item->flags() & ~Qt::ItemIsDragEnabled);
-            item->setToolTip(
-                blockDisplayName(block.type) +
-                "\n\nEvent trigger. This block cannot be removed.");
-        }
     }
 
     refreshParameters();
@@ -499,16 +479,13 @@ void VisualProgrammingWindow::refreshParameters()
     }
 
     VisualBlock* block = project->findBlock(
-        selectedSpriteId, selectedEventType, selectedBlockId);
+        selectedSpriteId, selectedRackId, selectedBlockId);
 
     if (!block)
         return;
 
-    if (block->type == selectedEventType)
-    {
-        selectedBlockLabel->setText(
-            blockDisplayName(block->type) +
-            " — Event trigger");
+    if (Project::eventTypes().contains(block->type)) {
+        selectedBlockLabel->setText(blockDisplayName(block->type) + " — Event block (no parameters)");
         return;
     }
 
@@ -603,9 +580,9 @@ void VisualProgrammingWindow::saveParameters()
         return;
 
     VisualBlock* block = project->findBlock(
-        selectedSpriteId, selectedEventType, selectedBlockId);
+        selectedSpriteId, selectedRackId, selectedBlockId);
 
-    if (!block || block->type == selectedEventType)
+    if (!block || Project::eventTypes().contains(block->type))
         return;
 
     for (int i = 0; i < parameterLayout->rowCount(); ++i)
@@ -636,8 +613,8 @@ void VisualProgrammingWindow::addBlock(const QString& type)
     if (!project || selectedSpriteId.isEmpty())
         return;
 
-    if (project->addActionBlock(
-            selectedSpriteId, selectedEventType, type))
+    if (project->addBlock(
+            selectedSpriteId, selectedRackId, type))
     {
         refreshBlocks();
         emit projectModified();
@@ -649,8 +626,8 @@ void VisualProgrammingWindow::deleteBlock()
     if (selectedBlockId.isEmpty())
         return;
 
-    if (project->removeActionBlock(
-            selectedSpriteId, selectedEventType, selectedBlockId))
+    if (project->removeBlock(
+            selectedSpriteId, selectedRackId, selectedBlockId))
     {
         refreshBlocks();
         emit projectModified();
@@ -661,14 +638,15 @@ void VisualProgrammingWindow::moveBlockUp()
 {
     const int row = rackBlocks->currentRow();
 
-    if (row <= 1)
+    if (row <= 0)
         return;
 
     if (project->moveActionBlock(
-            selectedSpriteId, selectedEventType, row, row - 1))
+            selectedSpriteId, selectedRackId, row, row - 1))
     {
         refreshBlocks();
         rackBlocks->setCurrentRow(row - 1);
+        if (rackBlocks->currentItem()) selectBlock(rackBlocks->currentItem());
         emit projectModified();
     }
 }
@@ -677,14 +655,15 @@ void VisualProgrammingWindow::moveBlockDown()
 {
     const int row = rackBlocks->currentRow();
 
-    if (row < 1 || row >= rackBlocks->count() - 1)
+    if (row < 0 || row >= rackBlocks->count() - 1)
         return;
 
     if (project->moveActionBlock(
-            selectedSpriteId, selectedEventType, row, row + 1))
+            selectedSpriteId, selectedRackId, row, row + 1))
     {
         refreshBlocks();
         rackBlocks->setCurrentRow(row + 1);
+        if (rackBlocks->currentItem()) selectBlock(rackBlocks->currentItem());
         emit projectModified();
     }
 }
