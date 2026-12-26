@@ -2,6 +2,7 @@
 #include "visualprogrammingwindow.h"
 
 #include <QApplication>
+#include <functional>
 #include <QComboBox>
 #include <QListWidget>
 #include <QListWidgetItem>
@@ -48,14 +49,14 @@ public:
     }
 
 protected:
-    QMimeData* mimeData(const QList<QListWidgetItem*> items) const override
+    QMimeData* mimeData(const QList<QListWidgetItem*>& items) const override
     {
-        QMimeData* data = new QMimeData;
+        QMimeData* mime = new QMimeData;
 
         if (!items.isEmpty())
-            data->setText(items.first()->data(Qt::UserRole).toString());
+            mime->setText(items.first()->data(Qt::UserRole).toString());
 
-        return data;
+        return mime;
     }
 };
 
