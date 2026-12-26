@@ -43,37 +43,31 @@ QStringList Project::actionTypes()
     };
 }
 
-VisualBlock Project::createEventBlock(const QString& type)
-{
-    VisualBlock block;
-    block.id = newId();
-    block.type = type;
-    return block;
-}
-
-SpriteEventRack Project::createRack(const QString& eventType)
+SpriteEventRack Project::createRack()
 {
     SpriteEventRack rack;
     rack.id = newId();
-    rack.eventType = eventType;
-    rack.blocks.append(createEventBlock(eventType));
     return rack;
 }
 
-Project::Project()
-{
-}
+Project::Project() = default;
 
 SpriteDefinition* Project::createSprite(const QString& spriteName,
                                         const QString& imageAssetId)
 {
+    if (spriteName.trimmed().isEmpty()) {
+        return nullptr;
+    }
+
     SpriteDefinition sprite;
     sprite.id = newId();
-    sprite.name = spriteName;
+    sprite.name = spriteName.trimmed();
     sprite.imageAssetId = imageAssetId;
 
-    for (const QString& event : eventTypes())
-        sprite.racks.append(createRack(event));
+    // Every sprite starts with six empty, reusable racks.
+    for (int i = 0; i < 6; ++i) {
+        sprite.racks.append(createRack());
+    }
 
     sprites.append(sprite);
     return &sprites.last();
@@ -81,23 +75,22 @@ SpriteDefinition* Project::createSprite(const QString& spriteName,
 
 bool Project::removeSprite(const QString& spriteId)
 {
-    for (int i = 0; i < sprites.size(); ++i)
-    {
-        if (sprites[i].id == spriteId)
-        {
-            sprites.removeAt(i);
+    for (int i = 0; i < sprites.size(); ++i) {
+        if (sprites[i].id != spriteId) {
+            continue;
+        }
 
-            for (ProjectScene& scene : scenes)
-            {
-                for (int j = scene.sprites.size() - 1; j >= 0; --j)
-                {
-                    if (scene.sprites[j].spriteId == spriteId)
-                        scene.sprites.removeAt(j);
+        sprites.removeAt(i);
+
+        for (ProjectScene& scene : scenes) {
+            for (int j = scene.sprites.size() - 1; j >= 0; --j) {
+                if (scene.sprites[j].spriteId == spriteId) {
+                    scene.sprites.removeAt(j);
                 }
             }
-
-            return true;
         }
+
+        return true;
     }
 
     return false;
@@ -105,182 +98,179 @@ bool Project::removeSprite(const QString& spriteId)
 
 SpriteDefinition* Project::findSprite(const QString& id)
 {
-    for (SpriteDefinition& sprite : sprites)
-        if (sprite.id == id)
+    for (SpriteDefinition& sprite : sprites) {
+        if (sprite.id == id) {
             return &sprite;
+        }
+    }
 
     return nullptr;
 }
 
 const SpriteDefinition* Project::findSprite(const QString& id) const
 {
-    for (const SpriteDefinition& sprite : sprites)
-        if (sprite.id == id)
+    for (const SpriteDefinition& sprite : sprites) {
+        if (sprite.id == id) {
             return &sprite;
+        }
+    }
 
     return nullptr;
 }
 
 ProjectScene* Project::findScene(const QString& id)
 {
-    for (ProjectScene& scene : scenes)
-        if (scene.id == id)
+    for (ProjectScene& scene : scenes) {
+        if (scene.id == id) {
             return &scene;
+        }
+    }
 
     return nullptr;
 }
 
 const ProjectAsset* Project::findAsset(const QString& id) const
 {
-    for (const ProjectAsset& asset : assets)
-        if (asset.id == id)
+    for (const ProjectAsset& asset : assets) {
+        if (asset.id == id) {
             return &asset;
+        }
+    }
 
     return nullptr;
 }
 
 SpriteEventRack* Project::findRack(const QString& spriteId,
-                                   const QString& eventType)
+                                   const QString& rackId)
 {
     SpriteDefinition* sprite = findSprite(spriteId);
-    if (!sprite)
+    if (!sprite) {
         return nullptr;
+    }
 
-    for (SpriteEventRack& rack : sprite->racks)
-        if (rack.eventType == eventType)
+    for (SpriteEventRack& rack : sprite->racks) {
+        if (rack.id == rackId) {
             return &rack;
+        }
+    }
 
     return nullptr;
 }
 
+SpriteEventRack* Project::findEventRack(const QString& spriteId,
+                                        const QString& rackId)
+{
+    return findRack(spriteId, rackId);
+}
+
 VisualBlock* Project::findBlock(const QString& spriteId,
-                                const QString& eventType,
+                                const QString& rackId,
                                 const QString& blockId)
 {
-    SpriteEventRack* rack = findRack(spriteId, eventType);
-    if (!rack)
+    SpriteEventRack* rack = findRack(spriteId, rackId);
+    if (!rack) {
         return nullptr;
+    }
 
-    for (VisualBlock& block : rack->blocks)
-        if (block.id == blockId)
+    for (VisualBlock& block : rack->blocks) {
+        if (block.id == blockId) {
             return &block;
+        }
+    }
 
     return nullptr;
 }
 
 bool Project::addActionBlock(const QString& spriteId,
-                             const QString& eventType,
+                             const QString& rackId,
                              const QString& blockType)
 {
-    if (!actionTypes().contains(blockType))
+    if (!eventTypes().contains(blockType)
+        && !actionTypes().contains(blockType)) {
         return false;
+    }
 
-    SpriteEventRack* rack = findRack(spriteId, eventType);
-    if (!rack)
+    SpriteEventRack* rack = findRack(spriteId, rackId);
+    if (!rack) {
         return false;
+    }
 
     VisualBlock block;
     block.id = newId();
     block.type = blockType;
 
-    if (blockType == "set_movement")
-    {
+    if (blockType == "set_movement") {
         block.parameters = {
             {"direction", 0},
             {"speed", 0},
             {"relevant", 0}
         };
-    }
-    else if (blockType == "set_horizontal_movement" ||
-             blockType == "set_vertical_movement")
-    {
+    } else if (blockType == "set_horizontal_movement"
+               || blockType == "set_vertical_movement") {
         block.parameters = {
             {"speed", 0},
             {"relevant", 0}
         };
-    }
-    else if (blockType == "set_position")
-    {
+    } else if (blockType == "set_position") {
         block.parameters = {
             {"x", 0},
             {"y", 0},
             {"relevant", 0}
         };
-    }
-    else if (blockType == "set_random_position")
-    {
-        block.parameters = {
-            {"relevant", 0}
-        };
-    }
-    else if (blockType == "play_sound")
-    {
+    } else if (blockType == "set_random_position") {
+        block.parameters = {{"relevant", 0}};
+    } else if (blockType == "play_sound") {
         block.parameters = {
             {"sound", ""},
             {"relevant", 0}
         };
-    }
-    else if (blockType == "create_sprite")
-    {
+    } else if (blockType == "create_sprite") {
         block.parameters = {
             {"sprite", ""},
             {"x", 0},
             {"y", 0},
             {"relevant", 0}
         };
-    }
-    else if (blockType == "destroy_sprite")
-    {
+    } else if (blockType == "destroy_sprite") {
         block.parameters = {
             {"sprite", ""},
             {"relevant", 0}
         };
-    }
-    else if (blockType == "display_message")
-    {
+    } else if (blockType == "display_message") {
         block.parameters = {
             {"message", ""},
             {"relevant", 0}
         };
-    }
-    else if (blockType == "sleep")
-    {
+    } else if (blockType == "sleep") {
         block.parameters = {
             {"steps", 0},
             {"relevant", 0}
         };
-    }
-    else if (blockType == "change_scene")
-    {
+    } else if (blockType == "change_scene") {
         block.parameters = {
             {"scene", ""},
             {"relevant", 0}
         };
-    }
-    else if (blockType == "stop_game")
-    {
-        block.parameters = {
-            {"relevant", 0}
-        };
+    } else if (blockType == "stop_game") {
+        block.parameters = {{"relevant", 0}};
     }
 
+    // Event blocks are ordinary blocks and receive no special rack position.
     rack->blocks.append(block);
     return true;
 }
 
 bool Project::removeActionBlock(const QString& spriteId,
-                                const QString& eventType,
+                                const QString& rackId,
                                 const QString& blockId)
 {
-    SpriteEventRack* rack = findRack(spriteId, eventType);
-    if (!rack)
+    SpriteEventRack* rack = findRack(spriteId, rackId);
+    if (!rack) {
         return false;
+    }
 
-    // Index zero is always the event trigger.
-    for (int i = 1; i < rack->blocks.size(); ++i)
-    {
-        if (rack->blocks[i].id == blockId)
-        {
+    for (int i = 0; i < rack->blocks.size(); ++i) {
+        if (rack->blocks[i].id == blockId) {
             rack->blocks.removeAt(i);
             return true;
         }
@@ -290,88 +280,60 @@ bool Project::removeActionBlock(const QString& spriteId,
 }
 
 bool Project::moveActionBlock(const QString& spriteId,
-                              const QString& eventType,
+                              const QString& rackId,
                               int from,
                               int to)
 {
-    SpriteEventRack* rack = findRack(spriteId, eventType);
-    if (!rack)
+    SpriteEventRack* rack = findRack(spriteId, rackId);
+    if (!rack
+        || from < 0
+        || to < 0
+        || from >= rack->blocks.size()
+        || to >= rack->blocks.size()) {
         return false;
-
-    if (from <= 0 || to <= 0 ||
-        from >= rack->blocks.size() ||
-        to >= rack->blocks.size())
-        return false;
-
-    if (from == to)
-        return true;
+    }
 
     rack->blocks.move(from, to);
     return true;
 }
 
-
-SpriteEventRack* Project::findEventRack(
-    const QString& spriteId,
-    const QString& eventType)
+bool Project::addBlock(const QString& spriteId,
+                       const QString& rackId,
+                       const QString& blockType)
 {
-    return findRack(spriteId, eventType);
+    return addActionBlock(spriteId, rackId, blockType);
 }
 
-bool Project::addBlock(
-    const QString& spriteId,
-    const QString& eventType,
-    const QString& blockType)
+bool Project::removeBlock(const QString& spriteId,
+                          const QString& rackId,
+                          const QString& blockId)
 {
-    return addActionBlock(spriteId, eventType, blockType);
+    return removeActionBlock(spriteId, rackId, blockId);
 }
 
-bool Project::removeBlock(
-    const QString& spriteId,
-    const QString& eventType,
-    const QString& blockId)
+bool Project::moveBlock(const QString& spriteId,
+                        const QString& rackId,
+                        const QString& blockId,
+                        int direction)
 {
-    return removeActionBlock(spriteId, eventType, blockId);
-}
-
-bool Project::moveBlock(
-    const QString& spriteId,
-    const QString& eventType,
-    const QString& blockId,
-    int direction)
-{
-    SpriteEventRack* rack = findRack(spriteId, eventType);
-
-    if (!rack || direction == 0)
+    SpriteEventRack* rack = findRack(spriteId, rackId);
+    if (!rack) {
         return false;
+    }
 
-    int index = -1;
-
-    for (int i = 0; i < rack->blocks.size(); ++i)
-    {
-        if (rack->blocks[i].id == blockId)
-        {
-            index = i;
-            break;
+    for (int i = 0; i < rack->blocks.size(); ++i) {
+        if (rack->blocks[i].id == blockId) {
+            return moveActionBlock(spriteId, rackId, i, i + direction);
         }
     }
 
-    // The event block at index zero is fixed.
-    if (index <= 0)
-        return false;
-
-    const int target = index + (direction < 0 ? -1 : 1);
-
-    if (target <= 0 || target >= rack->blocks.size())
-        return false;
-
-    return moveActionBlock(spriteId, eventType, index, target);
+    return false;
 }
 
 bool Project::save(const QString& filePath, QString& error) const
 {
     QJsonObject root;
-    root["format_version"] = 2;
+    root["format_version"] = 3;
     root["name"] = name;
     root["description"] = description;
     root["author"] = author;
@@ -407,8 +369,6 @@ bool Project::save(const QString& filePath, QString& error) const
         {
             QJsonObject rackObject;
             rackObject["id"] = rack.id;
-            rackObject["event_type"] = rack.eventType;
-            rackObject["trigger_target"] = rack.triggerTarget;
 
             QJsonArray blocks;
             for (const VisualBlock& block : rack.blocks)
@@ -519,57 +479,26 @@ bool Project::load(const QString& filePath, Project& project,
         sprite.imageAssetId =
             object["image_asset_id"].toString();
 
-        for (const QJsonValue& rackValue :
-             object["racks"].toArray())
-        {
-            QJsonObject rackObject = rackValue.toObject();
-
+        QJsonArray oldRacks = object["racks"].toArray();
+        // Preserve the six old event-rack block lists as six generic racks.
+        for (const QJsonValue& rackValue : oldRacks) {
+            QJsonObject ro = rackValue.toObject();
             SpriteEventRack rack;
-            rack.id = rackObject["id"].toString();
-            rack.eventType =
-                rackObject["event_type"].toString();
-            rack.triggerTarget =
-                rackObject["trigger_target"].toString();
-
-            for (const QJsonValue& blockValue :
-                 rackObject["blocks"].toArray())
-            {
-                QJsonObject blockObject = blockValue.toObject();
-
-                VisualBlock block;
-                block.id = blockObject["id"].toString();
-                block.type = blockObject["type"].toString();
-                block.parameters =
-                    blockObject["parameters"].toObject();
-
-                rack.blocks.append(block);
+            rack.id = ro["id"].toString();
+            if (rack.id.isEmpty()) rack.id = newId();
+            for (const QJsonValue& bv : ro["blocks"].toArray()) {
+                QJsonObject bo = bv.toObject(); VisualBlock b;
+                b.id = bo["id"].toString(); if (b.id.isEmpty()) b.id = newId();
+                b.type = bo["type"].toString(); b.parameters = bo["parameters"].toObject();
+                if (eventTypes().contains(b.type) || actionTypes().contains(b.type)) rack.blocks.append(b);
             }
-
             sprite.racks.append(rack);
         }
-
-        // Repair missing racks and event blocks.
-        for (const QString& event : eventTypes())
-        {
-            bool found = false;
-
-            for (SpriteEventRack& rack : sprite.racks)
-            {
-                if (rack.eventType == event)
-                {
-                    found = true;
-
-                    if (rack.blocks.isEmpty() ||
-                        rack.blocks.first().type != event)
-                    {
-                        rack.blocks.prepend(createEventBlock(event));
-                    }
-                    break;
-                }
-            }
-
-            if (!found)
-                sprite.racks.append(createRack(event));
+        while (sprite.racks.size() < 6) sprite.racks.append(createRack());
+        while (sprite.racks.size() > 6) {
+            // Merge extra legacy racks into the sixth rack instead of losing user blocks.
+            SpriteEventRack extra = sprite.racks.takeLast();
+            for (const VisualBlock& b : extra.blocks) sprite.racks[5].blocks.append(b);
         }
 
         loaded.sprites.append(sprite);
