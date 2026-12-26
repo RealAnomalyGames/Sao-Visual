@@ -2008,7 +2008,8 @@ function love.mousepressed(x, y, button)
     for i = #buttons, 1, -1 do
         local b = buttons[i]
 
-        if x >= b.x and x <= b.x + b.w
+        if b.callback
+        and x >= b.x and x <= b.x + b.w
         and y >= b.y and y <= b.y + b.h then
             b.callback()
             return
