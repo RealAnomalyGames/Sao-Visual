@@ -19,6 +19,7 @@ class QLineEdit;
 class QPlainTextEdit;
 class SceneCanvas;
 class QPushButton;
+class VisualProgrammingWindow;
 
 class MainWindow : public QMainWindow
 {
@@ -63,6 +64,7 @@ private:
 
     QAction* saveAction = nullptr;
     QAction* saveAsAction = nullptr;
+    VisualProgrammingWindow* visualProgrammingWindow = nullptr;
 
     void setupInterface();
     void setupMenus();
@@ -95,6 +97,7 @@ private:
     void createScene();
     void renameScene();
     void deleteScene();
+    void openVisualProgramming();
 
     void addProgrammingBlock();
     void deleteProgrammingBlock();
