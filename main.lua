@@ -1344,6 +1344,14 @@ local function drawEditor()
     drawText("Sao Visual v" .. APP_VERSION, 15, h - 35, smallFont)
 end
 
+local function makeAssetSelectionCallback(filename)
+    local selectedFilename = filename
+
+    return function()
+        selectAsset(selectedFilename)
+    end
+end
+
 local function drawAssets()
     local w = love.graphics.getWidth()
     local h = love.graphics.getHeight()
@@ -1379,14 +1387,11 @@ local function drawAssets()
         drawText(item[2], 32, y + 9)
 
         buttons[#buttons + 1] = {
-            x = 20,
+            x = 205,
             y = y,
-            w = 155,
-            h = 35,
-            callback = function()
-                assetCategory = item[1]
-                refreshAssets()
-            end
+            w = 260,
+            h = 30,
+            callback = makeAssetSelectionCallback(filename)
         }
     end
 
