@@ -1519,9 +1519,20 @@ function love.keypressed(key)
     if activeField then
         if key == "backspace" then
             local value = fields[activeField] or ""
-            local byteoffset = utf8.offset(value, -1)
 
-            if byteoffset then
+            if #value > 0 then
+                local byteoffset = #value
+
+                while byteoffset > 1 do
+                    local byte = value:byte(byteoffset)
+
+                    if byte < 128 or byte >= 192 then
+                        break
+                    end
+
+                    byteoffset = byteoffset - 1
+                end
+
                 fields[activeField] = value:sub(1, byteoffset - 1)
             end
 
