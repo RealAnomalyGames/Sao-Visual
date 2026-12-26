@@ -8,22 +8,21 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(CMAKE_AUTOMOC ON)
 
+set(CMAKE_AUTORCC ON)
+
 find_package(Qt6 REQUIRED COMPONENTS Widgets)
 
 qt_add_executable(SaoVisual WIN32
     src/main.cpp
-
     src/mainwindow.h
     src/mainwindow.cpp
-
     src/project.h
     src/project.cpp
-
     src/scenecanvas.h
     src/scenecanvas.cpp
-
     src/visualprogrammingwindow.h
     src/visualprogrammingwindow.cpp
+    resources.qrc
 )
 
 target_link_libraries(SaoVisual PRIVATE Qt6::Widgets)
