@@ -37,23 +37,29 @@ jobs:
             -DestinationPath game.love
 
       - name: Create standalone executable
-        shell: cmd
+        shell: pwsh
         run: |
-          copy /b love\love-11.5-win64\love.exe+game.love SaoVisual.exe
+          $loveDir = "love/love-11.5-win64"
 
-          copy love\love-11.5-win64\SDL2.dll .
-          copy love\love-11.5-win64\OpenAL32.dll .
-          copy love\love-11.5-win64\lua51.dll .
-          copy love\love-11.5-win64\mpg123.dll .
-          copy love\love-11.5-win64\msvcp120.dll .
-          copy love\love-11.5-win64\msvcr120.dll .
+          if (!(Test-Path "$loveDir/love.exe")) {
+            throw "LÖVE executable not found."
+          }
+
+          Copy-Item "$loveDir/love.exe" "./SaoVisual.exe"
+
+          Get-ChildItem $loveDir -File |
+            Where-Object { $_.Name -ne "love.exe" } |
+            Copy-Item -Destination "." -Force
+
+          cmd /c copy /b SaoVisual.exe+game.love SaoVisual.exe
 
       - name: Package release
         shell: pwsh
         run: |
           Compress-Archive `
-            -Path SaoVisual.exe, SDL2.dll, OpenAL32.dll, lua51.dll, mpg123.dll, msvcp120.dll, msvcr120.dll `
-            -DestinationPath SaoVisual-Windows-x64.zip
+            -Path SaoVisual.exe, *.dll `
+            -DestinationPath SaoVisual-Windows-x64.zip `
+            -Force
 
       - name: Determine release tag
         id: tag
