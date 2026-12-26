@@ -679,7 +679,9 @@ bool Project::load(
             SceneSpriteInstance instance;
             instance.id = spriteObject["id"].toString(newId());
             instance.spriteId =
-                spriteObject["sprite_id"].toString();
+                spriteObject["sprite_id"].toString(
+                    spriteObject["asset_id"].toString()
+                );
             instance.x = spriteObject["x"].toInt();
             instance.y = spriteObject["y"].toInt();
 
