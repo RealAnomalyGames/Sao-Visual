@@ -2,29 +2,113 @@
 #include "scenecanvas.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QCloseEvent>
-#include <QDir>
+#include <QComboBox>
 #include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFormLayout>
 #include <QInputDialog>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMenu>
+#include <QListWidget>
+#include <QMainWindow>
 #include <QMenuBar>
 #include <QMessageBox>
-#include <QMovie>
-#include <QPixmap>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QStackedWidget>
 #include <QStatusBar>
+#include <QToolBar>
 #include <QTreeWidget>
-#include <QTreeWidgetItem>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QWidget>
-#include <QKeySequence>
+#include <QMovie>
+#include <QPixmap>
+#include <QDir>
+#include <QUuid>
+
+namespace
+{
+QString actionLabel(const QString& type)
+{
+    static const QMap<QString, QString> labels = {
+        {"set_movement", "Set Movement"},
+        {"set_horizontal_movement", "Set Horizontal Movement"},
+        {"set_vertical_movement", "Set Vertical Movement"},
+        {"set_position", "Set Position"},
+        {"set_random_position", "Set Random Position"},
+        {"play_sound", "Play Sound"},
+        {"create_sprite", "Create Sprite"},
+        {"destroy_sprite", "Destroy Sprite"},
+        {"display_message", "Display Message"},
+        {"sleep", "Sleep"},
+        {"change_scene", "Change Scene"},
+        {"stop_game", "Stop Game"}
+    };
+
+    return labels.value(type, type);
+}
+
+QString eventLabel(const QString& type)
+{
+    static const QMap<QString, QString> labels = {
+        {"create", "On Create"},
+        {"step", "On Step"},
+        {"destroy", "On Destroy"},
+        {"mouse", "On Mouse"},
+        {"keyboard", "On Keyboard"},
+        {"collision", "On Collision"}
+    };
+
+    return labels.value(type, type);
+}
+
+QString eventFromLabel(const QString& label)
+{
+    static const QMap<QString, QString> values = {
+        {"On Create", "create"},
+        {"On Step", "step"},
+        {"On Destroy", "destroy"},
+        {"On Mouse", "mouse"},
+        {"On Keyboard", "keyboard"},
+        {"On Collision", "collision"}
+    };
+
+    return values.value(label, "create");
+}
+
+QStringList actionTypes()
+{
+    return {
+        "set_movement",
+        "set_horizontal_movement",
+        "set_vertical_movement",
+        "set_position",
+        "set_random_position",
+        "play_sound",
+        "create_sprite",
+        "destroy_sprite",
+        "display_message",
+        "sleep",
+        "change_scene",
+        "stop_game"
+    };
+}
+
+QString assetTypeLabel(const QString& type)
+{
+    if (type == "sprite") return "Sprites";
+    if (type == "background") return "Backgrounds";
+    if (type == "sound") return "Sounds";
+    return type;
+}
+}
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
@@ -32,206 +116,62 @@ MainWindow::MainWindow(QWidget* parent)
     setupInterface();
     setupMenus();
 
-    resize(1200, 750);
-    setMinimumSize(850, 550);
-
+    resize(1250, 800);
     updateWindowTitle();
-    statusBar()->showMessage("Ready");
 }
 
 void MainWindow::setupInterface()
 {
+    setDockNestingEnabled(true);
+
     centralStack = new QStackedWidget(this);
 
-    auto* welcomeContainer = new QWidget;
-    auto* welcomeLayout = new QVBoxLayout(welcomeContainer);
-
     welcomePage = new QLabel(
-        "<h1>Welcome to Sao Visual</h1>"
-        "<p>Create your first game project.</p>"
+        "Sao Visual\n\n"
+        "Create a project to begin.\n\n"
+        "Use File > New Project to get started.",
+        centralStack
     );
 
     welcomePage->setAlignment(Qt::AlignCenter);
-
-    auto* newButton = new QPushButton("New Project");
-    auto* openButton = new QPushButton("Open Project");
-
-    welcomeLayout->addStretch();
-    welcomeLayout->addWidget(welcomePage, 0, Qt::AlignCenter);
-    welcomeLayout->addSpacing(20);
-    welcomeLayout->addWidget(newButton, 0, Qt::AlignCenter);
-    welcomeLayout->addWidget(openButton, 0, Qt::AlignCenter);
-    welcomeLayout->addStretch();
-
-    auto* workspaceContainer = new QWidget;
-    auto* workspaceLayout = new QVBoxLayout(workspaceContainer);
-
-    workspacePage = new QLabel;
-    workspacePage->setAlignment(Qt::AlignLeft);
-    workspacePage->setWordWrap(true);
-
-    sceneCanvas = new SceneCanvas;
-
-    workspaceLayout->addWidget(workspacePage);
-    workspaceLayout->addWidget(sceneCanvas, 1);
-
-    centralStack->addWidget(welcomeContainer);
-    centralStack->addWidget(workspaceContainer);
-
-    setCentralWidget(centralStack);
-
-    // Asset Explorer
-    assetDock = new QDockWidget("Asset Explorer", this);
-    assetDock->setObjectName("AssetExplorerDock");
-
-    auto* assetContainer = new QWidget;
-    auto* assetLayout = new QVBoxLayout(assetContainer);
-
-    assetTree = new QTreeWidget;
-    assetTree->setHeaderHidden(true);
-
-    auto* importSpriteButton = new QPushButton("Import Sprite...");
-    auto* importBackgroundButton = new QPushButton("Import Background...");
-    auto* importSoundButton = new QPushButton("Import Sound...");
-    auto* placeSpriteButton = new QPushButton("Place Selected Sprite");
-    auto* deleteAssetButton = new QPushButton("Delete Asset");
-
-    assetLayout->addWidget(assetTree, 1);
-    assetLayout->addWidget(importSpriteButton);
-    assetLayout->addWidget(importBackgroundButton);
-    assetLayout->addWidget(importSoundButton);
-    assetLayout->addWidget(placeSpriteButton);
-    assetLayout->addWidget(deleteAssetButton);
-
-    assetDock->setWidget(assetContainer);
-    addDockWidget(Qt::LeftDockWidgetArea, assetDock);
-    assetDock->hide();
-
-    // Scene Explorer
-    sceneDock = new QDockWidget("Scene Explorer", this);
-    sceneDock->setObjectName("SceneExplorerDock");
-
-    auto* sceneContainer = new QWidget;
-    auto* sceneLayout = new QVBoxLayout(sceneContainer);
-
-    sceneTree = new QTreeWidget;
-    sceneTree->setHeaderHidden(true);
-
-    auto* addSceneButton = new QPushButton("New Scene...");
-    auto* renameSceneButton = new QPushButton("Rename Scene...");
-    auto* deleteSceneButton = new QPushButton("Delete Scene");
-
-    sceneLayout->addWidget(sceneTree, 1);
-    sceneLayout->addWidget(addSceneButton);
-    sceneLayout->addWidget(renameSceneButton);
-    sceneLayout->addWidget(deleteSceneButton);
-
-    sceneDock->setWidget(sceneContainer);
-    addDockWidget(Qt::LeftDockWidgetArea, sceneDock);
-    tabifyDockWidget(assetDock, sceneDock);
-    sceneDock->hide();
-
-    // Asset Preview
-    previewDock = new QDockWidget("Asset Preview", this);
-    previewDock->setObjectName("AssetPreviewDock");
-
-    auto* previewContainer = new QWidget;
-    auto* previewLayout = new QVBoxLayout(previewContainer);
-
-    assetPreview = new QLabel("Select an asset to preview it.");
-    assetPreview->setAlignment(Qt::AlignCenter);
-    assetPreview->setMinimumSize(220, 180);
-    assetPreview->setStyleSheet(
-        "QLabel { background-color: #FFFFFF;"
-        "border: 2px inset #808080; }"
+    welcomePage->setStyleSheet(
+        "font-size: 18px; color: #000080;"
     );
 
-    assetDetails = new QLabel;
-    assetDetails->setWordWrap(true);
+    sceneCanvas = new SceneCanvas(this);
 
-    previewLayout->addWidget(assetPreview, 1);
-    previewLayout->addWidget(assetDetails);
+    centralStack->addWidget(welcomePage);
+    centralStack->addWidget(sceneCanvas);
 
-    previewDock->setWidget(previewContainer);
-    addDockWidget(Qt::RightDockWidgetArea, previewDock);
-    previewDock->hide();
-
-    connect(newButton, &QPushButton::clicked,
-            this, &MainWindow::createProject);
-
-    connect(openButton, &QPushButton::clicked,
-            this, &MainWindow::openProject);
-
-    connect(importSpriteButton, &QPushButton::clicked,
-            this, [this]() { importAssets("sprite"); });
-
-    connect(importBackgroundButton, &QPushButton::clicked,
-            this, [this]() { importAssets("background"); });
-
-    connect(importSoundButton, &QPushButton::clicked,
-            this, [this]() { importAssets("sound"); });
-
-    connect(placeSpriteButton, &QPushButton::clicked,
-            this, &MainWindow::placeSelectedSprite);
-
-    connect(deleteAssetButton, &QPushButton::clicked,
-            this, &MainWindow::deleteSelectedAsset);
-
-    connect(addSceneButton, &QPushButton::clicked,
-            this, &MainWindow::createScene);
-
-    connect(renameSceneButton, &QPushButton::clicked,
-            this, &MainWindow::renameScene);
-
-    connect(deleteSceneButton, &QPushButton::clicked,
-            this, &MainWindow::deleteScene);
-
-    connect(assetTree, &QTreeWidget::itemClicked,
-            this, &MainWindow::showSelectedAsset);
-
-    connect(sceneTree, &QTreeWidget::itemClicked,
-            this, &MainWindow::showSelectedScene);
+    setCentralWidget(centralStack);
 
     connect(sceneCanvas, &SceneCanvas::sceneModified,
             this, [this]()
     {
         setModified(true);
-        statusBar()->showMessage("Scene modified.", 2500);
+        refreshSceneExplorer();
     });
 
     connect(sceneCanvas, &SceneCanvas::selectionChanged,
             this, [this]()
     {
-        // Selection is handled by the canvas.
+        refreshSceneExplorer();
     });
 
-    setStyleSheet(R"(
-        QMainWindow {
-            background-color: #D4D0C8;
-        }
+    setupAssetDock();
+    setupSpriteDock();
+    setupSceneDock();
+    setupProgrammingDock();
 
-        QWidget {
+    const QString classicStyle = R"(
+        QMainWindow, QWidget {
+            background-color: #D4D0C8;
             color: #000000;
-        }
-
-        QPushButton {
-            background-color: #D4D0C8;
-            border: 2px outset #FFFFFF;
-            padding: 6px 12px;
-            min-width: 100px;
-        }
-
-        QPushButton:pressed {
-            border-style: inset;
         }
 
         QMenuBar {
             background-color: #D4D0C8;
             border-bottom: 1px solid #808080;
-        }
-
-        QMenuBar::item {
-            padding: 4px 8px;
         }
 
         QMenuBar::item:selected {
@@ -241,11 +181,7 @@ void MainWindow::setupInterface()
 
         QMenu {
             background-color: #D4D0C8;
-            border: 1px solid #000000;
-        }
-
-        QMenu::item {
-            padding: 5px 25px;
+            border: 1px solid #404040;
         }
 
         QMenu::item:selected {
@@ -253,56 +189,61 @@ void MainWindow::setupInterface()
             color: white;
         }
 
-        QStatusBar {
+        QPushButton {
             background-color: #D4D0C8;
-            border-top: 1px solid #808080;
+            border-top: 2px solid white;
+            border-left: 2px solid white;
+            border-right: 2px solid #404040;
+            border-bottom: 2px solid #404040;
+            padding: 4px 8px;
         }
 
-        QDockWidget {
-            background-color: #D4D0C8;
+        QPushButton:pressed {
+            border-top: 2px solid #404040;
+            border-left: 2px solid #404040;
+            border-right: 2px solid white;
+            border-bottom: 2px solid white;
+        }
+
+        QTreeWidget, QListWidget, QPlainTextEdit,
+        QLineEdit, QComboBox {
+            background-color: white;
+            border-top: 2px solid #404040;
+            border-left: 2px solid #404040;
+            border-right: 2px solid white;
+            border-bottom: 2px solid white;
+        }
+
+        QTreeWidget::item:selected,
+        QListWidget::item:selected {
+            background-color: #000080;
+            color: white;
         }
 
         QDockWidget::title {
             background-color: #000080;
             color: white;
-            padding: 5px;
+            padding: 4px;
         }
+    )";
 
-        QTreeWidget {
-            background-color: #FFFFFF;
-            border: 2px inset #808080;
-        }
-
-        QTreeWidget::item:selected {
-            background-color: #000080;
-            color: white;
-        }
-    )");
+    setStyleSheet(classicStyle);
 }
 
 void MainWindow::setupMenus()
 {
     QMenu* fileMenu = menuBar()->addMenu("&File");
 
-    QAction* newAction = fileMenu->addAction("New Project");
-    newAction->setShortcut(QKeySequence::New);
+    QAction* newAction = fileMenu->addAction("&New Project");
+    QAction* openAction = fileMenu->addAction("&Open Project");
+    fileMenu->addSeparator();
 
-    QAction* openAction = fileMenu->addAction("Open Project...");
-    openAction->setShortcut(QKeySequence::Open);
+    saveAction = fileMenu->addAction("&Save");
+    saveAsAction = fileMenu->addAction("Save &As");
 
     fileMenu->addSeparator();
 
-    saveAction = fileMenu->addAction("Save");
-    saveAction->setShortcut(QKeySequence::Save);
-    saveAction->setEnabled(false);
-
-    saveAsAction = fileMenu->addAction("Save As...");
-    saveAsAction->setShortcut(QKeySequence("Ctrl+Shift+S"));
-    saveAsAction->setEnabled(false);
-
-    fileMenu->addSeparator();
-
-    QAction* exitAction = fileMenu->addAction("Exit");
+    QAction* exitAction = fileMenu->addAction("E&xit");
 
     connect(newAction, &QAction::triggered,
             this, &MainWindow::createProject);
@@ -311,72 +252,347 @@ void MainWindow::setupMenus()
             this, &MainWindow::openProject);
 
     connect(saveAction, &QAction::triggered,
-            this, [this]() { saveProject(); });
+            this, &MainWindow::saveProject);
 
     connect(saveAsAction, &QAction::triggered,
-            this, [this]() { saveProjectAs(); });
+            this, &MainWindow::saveProjectAs);
 
     connect(exitAction, &QAction::triggered,
             this, &QWidget::close);
 
     QMenu* editMenu = menuBar()->addMenu("&Edit");
 
-    QAction* undoAction = editMenu->addAction("Undo");
-    undoAction->setShortcut(QKeySequence::Undo);
-    undoAction->setEnabled(false);
+    QAction* deleteInstanceAction =
+        editMenu->addAction("Delete Selected Scene Object");
 
-    QAction* redoAction = editMenu->addAction("Redo");
-    redoAction->setShortcut(QKeySequence::Redo);
-    redoAction->setEnabled(false);
+    connect(deleteInstanceAction, &QAction::triggered,
+            sceneCanvas, &SceneCanvas::deleteSelectedInstance);
 
     QMenu* viewMenu = menuBar()->addMenu("&View");
 
-    assetExplorerAction = viewMenu->addAction("Asset Explorer");
-    assetExplorerAction->setCheckable(true);
-    assetExplorerAction->setEnabled(false);
+    QAction* assetsAction = viewMenu->addAction("Asset Explorer");
+    QAction* spritesAction = viewMenu->addAction("Sprite Explorer");
+    QAction* scenesAction = viewMenu->addAction("Scene Explorer");
+    QAction* programmingAction =
+        viewMenu->addAction("Visual Programming");
 
-    sceneExplorerAction = viewMenu->addAction("Scene Explorer");
-    sceneExplorerAction->setCheckable(true);
-    sceneExplorerAction->setEnabled(false);
+    connect(assetsAction, &QAction::triggered,
+            assetDock, &QDockWidget::show);
 
-    QAction* previewAction = viewMenu->addAction("Asset Preview");
-    previewAction->setCheckable(true);
-    previewAction->setEnabled(false);
+    connect(spritesAction, &QAction::triggered,
+            spriteDock, &QDockWidget::show);
 
-    connect(assetExplorerAction, &QAction::toggled,
-            assetDock, &QDockWidget::setVisible);
+    connect(scenesAction, &QAction::triggered,
+            sceneDock, &QDockWidget::show);
 
-    connect(sceneExplorerAction, &QAction::toggled,
-            sceneDock, &QDockWidget::setVisible);
-
-    connect(previewAction, &QAction::toggled,
-            previewDock, &QDockWidget::setVisible);
-
-    connect(assetDock, &QDockWidget::visibilityChanged,
-            assetExplorerAction, &QAction::setChecked);
-
-    connect(sceneDock, &QDockWidget::visibilityChanged,
-            sceneExplorerAction, &QAction::setChecked);
-
-    connect(previewDock, &QDockWidget::visibilityChanged,
-            previewAction, &QAction::setChecked);
+    connect(programmingAction, &QAction::triggered,
+            programmingDock, &QDockWidget::show);
 
     QMenu* gameMenu = menuBar()->addMenu("&Game");
 
-    QAction* propertiesAction = gameMenu->addAction("Game Properties");
-    QAction* runAction = gameMenu->addAction("Run Game");
-    QAction* exportAction = gameMenu->addAction("Export");
-
-    propertiesAction->setEnabled(false);
-    runAction->setEnabled(false);
-    exportAction->setEnabled(false);
+    QAction* newSceneAction = gameMenu->addAction("New Scene");
+    connect(newSceneAction, &QAction::triggered,
+            this, &MainWindow::createScene);
 
     QMenu* helpMenu = menuBar()->addMenu("&Help");
 
-    QAction* aboutAction = helpMenu->addAction("About Sao Visual");
+    QAction* aboutAction = helpMenu->addAction("&About Sao Visual");
 
     connect(aboutAction, &QAction::triggered,
             this, &MainWindow::showAbout);
+}
+
+void MainWindow::setupAssetDock()
+{
+    assetDock = new QDockWidget("Asset Explorer", this);
+    assetDock->setObjectName("AssetExplorerDock");
+
+    QWidget* content = new QWidget(assetDock);
+    QVBoxLayout* layout = new QVBoxLayout(content);
+
+    assetTree = new QTreeWidget(content);
+    assetTree->setHeaderLabel("Project Assets");
+
+    layout->addWidget(assetTree);
+
+    QPushButton* importSprite =
+        new QPushButton("Import Sprite Image");
+
+    QPushButton* importBackground =
+        new QPushButton("Import Background");
+
+    QPushButton* importSound =
+        new QPushButton("Import Sound");
+
+    QPushButton* assignImage =
+        new QPushButton("Assign Image to Selected Sprite");
+
+    QPushButton* deleteAsset =
+        new QPushButton("Delete Asset");
+
+    layout->addWidget(importSprite);
+    layout->addWidget(importBackground);
+    layout->addWidget(importSound);
+    layout->addWidget(assignImage);
+    layout->addWidget(deleteAsset);
+
+    content->setLayout(layout);
+    assetDock->setWidget(content);
+
+    addDockWidget(Qt::LeftDockWidgetArea, assetDock);
+
+    connect(importSprite, &QPushButton::clicked,
+            this, [this]() { importAssets("sprite"); });
+
+    connect(importBackground, &QPushButton::clicked,
+            this, [this]() { importAssets("background"); });
+
+    connect(importSound, &QPushButton::clicked,
+            this, [this]() { importAssets("sound"); });
+
+    connect(assignImage, &QPushButton::clicked,
+            this, &MainWindow::assignImageToSprite);
+
+    connect(deleteAsset, &QPushButton::clicked,
+            this, &MainWindow::deleteSelectedAsset);
+
+    connect(assetTree, &QTreeWidget::itemClicked,
+            this, &MainWindow::showSelectedAsset);
+}
+
+void MainWindow::setupSpriteDock()
+{
+    spriteDock = new QDockWidget("Sprite Explorer", this);
+    spriteDock->setObjectName("SpriteExplorerDock");
+
+    QWidget* content = new QWidget(spriteDock);
+    QVBoxLayout* layout = new QVBoxLayout(content);
+
+    spriteTree = new QTreeWidget(content);
+    spriteTree->setHeaderLabel("Sprites");
+
+    layout->addWidget(spriteTree);
+
+    QPushButton* createButton =
+        new QPushButton("Create Sprite");
+
+    QPushButton* renameButton =
+        new QPushButton("Rename Sprite");
+
+    QPushButton* deleteButton =
+        new QPushButton("Delete Sprite");
+
+    QPushButton* placeButton =
+        new QPushButton("Place in Scene");
+
+    layout->addWidget(createButton);
+    layout->addWidget(renameButton);
+    layout->addWidget(deleteButton);
+    layout->addWidget(placeButton);
+
+    content->setLayout(layout);
+    spriteDock->setWidget(content);
+
+    addDockWidget(Qt::LeftDockWidgetArea, spriteDock);
+
+    connect(createButton, &QPushButton::clicked,
+            this, &MainWindow::createSprite);
+
+    connect(renameButton, &QPushButton::clicked,
+            this, &MainWindow::renameSprite);
+
+    connect(deleteButton, &QPushButton::clicked,
+            this, &MainWindow::deleteSprite);
+
+    connect(placeButton, &QPushButton::clicked,
+            this, &MainWindow::placeSelectedSprite);
+
+    connect(spriteTree, &QTreeWidget::itemClicked,
+            this, &MainWindow::showSelectedSprite);
+}
+
+void MainWindow::setupSceneDock()
+{
+    sceneDock = new QDockWidget("Scene Explorer", this);
+    sceneDock->setObjectName("SceneExplorerDock");
+
+    QWidget* content = new QWidget(sceneDock);
+    QVBoxLayout* layout = new QVBoxLayout(content);
+
+    sceneTree = new QTreeWidget(content);
+    sceneTree->setHeaderLabel("Scenes");
+
+    layout->addWidget(sceneTree);
+
+    QPushButton* createButton =
+        new QPushButton("New Scene");
+
+    QPushButton* renameButton =
+        new QPushButton("Rename Scene");
+
+    QPushButton* deleteButton =
+        new QPushButton("Delete Scene");
+
+    layout->addWidget(createButton);
+    layout->addWidget(renameButton);
+    layout->addWidget(deleteButton);
+
+    content->setLayout(layout);
+    sceneDock->setWidget(content);
+
+    addDockWidget(Qt::LeftDockWidgetArea, sceneDock);
+
+    connect(createButton, &QPushButton::clicked,
+            this, &MainWindow::createScene);
+
+    connect(renameButton, &QPushButton::clicked,
+            this, &MainWindow::renameScene);
+
+    connect(deleteButton, &QPushButton::clicked,
+            this, &MainWindow::deleteScene);
+
+    connect(sceneTree, &QTreeWidget::itemClicked,
+            this, &MainWindow::showSelectedScene);
+}
+
+void MainWindow::setupProgrammingDock()
+{
+    programmingDock =
+        new QDockWidget("Visual Programming", this);
+
+    programmingDock->setObjectName("VisualProgrammingDock");
+
+    QWidget* content = new QWidget(programmingDock);
+    QVBoxLayout* layout = new QVBoxLayout(content);
+
+    QLabel* spriteLabel =
+        new QLabel("Selected Sprite Programming");
+
+    QLabel* eventLabelWidget =
+        new QLabel("Event Rack");
+
+    eventCombo = new QComboBox(content);
+
+    eventCombo->addItems({
+        "On Create",
+        "On Step",
+        "On Destroy",
+        "On Mouse",
+        "On Keyboard",
+        "On Collision"
+    });
+
+    QLabel* targetLabel =
+        new QLabel("Event Target (Mouse button, key, or sprite)");
+
+    triggerTargetEdit = new QLineEdit(content);
+
+    blockList = new QListWidget(content);
+
+    QLabel* actionLabelWidget =
+        new QLabel("Add Action Block");
+
+    blockTypeCombo = new QComboBox(content);
+
+    for (const QString& type : actionTypes())
+        blockTypeCombo->addItem(actionLabel(type), type);
+
+    QLabel* parametersLabel =
+        new QLabel("Block Parameters (JSON)");
+
+    parameterEditor = new QPlainTextEdit(content);
+    parameterEditor->setPlaceholderText(
+        "{\n"
+        "    \"speed\": 5,\n"
+        "    \"relevant\": false\n"
+        "}"
+    );
+
+    parameterEditor->setMinimumHeight(120);
+
+    QPushButton* addBlockButton =
+        new QPushButton("Add Block");
+
+    QPushButton* saveParametersButton =
+        new QPushButton("Save Block Parameters");
+
+    QPushButton* deleteBlockButton =
+        new QPushButton("Delete Block");
+
+    QPushButton* moveUpButton =
+        new QPushButton("Move Block Up");
+
+    QPushButton* moveDownButton =
+        new QPushButton("Move Block Down");
+
+    layout->addWidget(spriteLabel);
+    layout->addWidget(eventLabelWidget);
+    layout->addWidget(eventCombo);
+    layout->addWidget(targetLabel);
+    layout->addWidget(triggerTargetEdit);
+    layout->addWidget(blockList);
+    layout->addWidget(actionLabelWidget);
+    layout->addWidget(blockTypeCombo);
+    layout->addWidget(parametersLabel);
+    layout->addWidget(parameterEditor);
+    layout->addWidget(addBlockButton);
+    layout->addWidget(saveParametersButton);
+    layout->addWidget(deleteBlockButton);
+    layout->addWidget(moveUpButton);
+    layout->addWidget(moveDownButton);
+
+    content->setLayout(layout);
+    programmingDock->setWidget(content);
+
+    addDockWidget(Qt::RightDockWidgetArea, programmingDock);
+
+    connect(eventCombo, &QComboBox::currentTextChanged,
+            this, [this](const QString& text)
+    {
+        selectedEventType = eventFromLabel(text);
+        refreshProgrammingEditor();
+    });
+
+    connect(blockList, &QListWidget::currentRowChanged,
+            this, [this](int row)
+    {
+        if (!projectOpen || row < 0)
+        {
+            parameterEditor->clear();
+            return;
+        }
+
+        SpriteEventRack* rack =
+            project.findEventRack(selectedSpriteId, selectedEventType);
+
+        if (!rack || row >= rack->blocks.size())
+            return;
+
+        const VisualBlock& block = rack->blocks[row];
+
+        parameterEditor->setPlainText(
+            QJsonDocument(block.parameters)
+                .toJson(QJsonDocument::Indented)
+        );
+    });
+
+    connect(addBlockButton, &QPushButton::clicked,
+            this, &MainWindow::addProgrammingBlock);
+
+    connect(saveParametersButton, &QPushButton::clicked,
+            this, &MainWindow::saveBlockParameters);
+
+    connect(deleteBlockButton, &QPushButton::clicked,
+            this, &MainWindow::deleteProgrammingBlock);
+
+    connect(moveUpButton, &QPushButton::clicked,
+            this, [this]() { moveProgrammingBlock(-1); });
+
+    connect(moveDownButton, &QPushButton::clicked,
+            this, [this]() { moveProgrammingBlock(1); });
+
+    connect(triggerTargetEdit, &QLineEdit::editingFinished,
+            this, &MainWindow::saveEventTrigger);
 }
 
 void MainWindow::updateWindowTitle()
@@ -384,95 +600,139 @@ void MainWindow::updateWindowTitle()
     QString title = "Sao Visual";
 
     if (projectOpen)
+    {
         title += " - " + project.name;
 
-    if (modified)
-        title += " *";
+        if (modified)
+            title += " *";
+    }
 
     setWindowTitle(title);
 }
 
+void MainWindow::setModified(bool value)
+{
+    modified = value;
+    updateWindowTitle();
+
+    if (saveAction)
+        saveAction->setEnabled(projectOpen);
+}
+
 void MainWindow::updateWorkspace()
 {
-    workspacePage->setText(
-        QString(
-            "<b>%1</b> | %2 × %3 cells | Cell size: %4 px | %5 steps/sec"
-        )
-        .arg(project.name.toHtmlEscaped())
-        .arg(project.resolutionWidth)
-        .arg(project.resolutionHeight)
-        .arg(project.gridSize)
-        .arg(project.stepsPerSecond)
-    );
+    if (!projectOpen)
+    {
+        centralStack->setCurrentWidget(welcomePage);
+        return;
+    }
 
-    centralStack->setCurrentIndex(1);
+    centralStack->setCurrentWidget(sceneCanvas);
 
     sceneCanvas->setProject(&project, projectFilePath);
 
-    if (project.scenes.isEmpty())
+    if (!project.scenes.isEmpty())
     {
-        ProjectScene scene;
-        scene.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        scene.name = "Main";
-        project.scenes.append(scene);
+        if (!project.findScene(currentSceneId))
+            currentSceneId = project.scenes.first().id;
+
+        sceneCanvas->setScene(currentSceneId);
     }
 
-    currentSceneId = project.scenes.first().id;
-
     refreshAssetExplorer();
+    refreshSpriteExplorer();
     refreshSceneExplorer();
+    refreshProgrammingEditor();
 
-    sceneCanvas->setScene(currentSceneId);
-
-    assetDock->show();
-    sceneDock->show();
-
-    assetExplorerAction->setChecked(true);
-    sceneExplorerAction->setChecked(true);
+    updateWindowTitle();
 }
 
 void MainWindow::refreshAssetExplorer()
 {
     assetTree->clear();
 
-    auto* sprites = new QTreeWidgetItem(assetTree, {"Sprites"});
-    auto* backgrounds = new QTreeWidgetItem(assetTree, {"Backgrounds"});
-    auto* sounds = new QTreeWidgetItem(assetTree, {"Sounds"});
+    if (!projectOpen)
+        return;
 
-    sprites->setData(0, Qt::UserRole + 1, "sprite");
-    backgrounds->setData(0, Qt::UserRole + 1, "background");
-    sounds->setData(0, Qt::UserRole + 1, "sound");
+    QTreeWidgetItem* spriteRoot =
+        new QTreeWidgetItem(assetTree, {"Sprites"});
+
+    QTreeWidgetItem* backgroundRoot =
+        new QTreeWidgetItem(assetTree, {"Backgrounds"});
+
+    QTreeWidgetItem* soundRoot =
+        new QTreeWidgetItem(assetTree, {"Sounds"});
 
     for (const ProjectAsset& asset : project.assets)
     {
-        QTreeWidgetItem* parent = nullptr;
+        QTreeWidgetItem* item = nullptr;
 
         if (asset.type == "sprite")
-            parent = sprites;
+            item = new QTreeWidgetItem(spriteRoot, {asset.name});
         else if (asset.type == "background")
-            parent = backgrounds;
+            item = new QTreeWidgetItem(backgroundRoot, {asset.name});
         else if (asset.type == "sound")
-            parent = sounds;
+            item = new QTreeWidgetItem(soundRoot, {asset.name});
 
-        if (!parent)
-            continue;
-
-        auto* item = new QTreeWidgetItem(parent, {asset.name});
-        item->setData(0, Qt::UserRole, asset.id);
-        item->setData(0, Qt::UserRole + 1, asset.type);
-        item->setToolTip(0, asset.path);
+        if (item)
+        {
+            item->setData(0, Qt::UserRole, asset.id);
+            item->setData(0, Qt::UserRole + 1, asset.type);
+            item->setToolTip(0, asset.path);
+        }
     }
 
     assetTree->expandAll();
+}
+
+void MainWindow::refreshSpriteExplorer()
+{
+    spriteTree->clear();
+
+    if (!projectOpen)
+        return;
+
+    for (const SpriteDefinition& sprite : project.sprites)
+    {
+        const QString imageStatus =
+            sprite.imageAssetId.isEmpty()
+                ? " [No Image]"
+                : "";
+
+        QTreeWidgetItem* item =
+            new QTreeWidgetItem(spriteTree, {
+                sprite.name + imageStatus
+            });
+
+        item->setData(0, Qt::UserRole, sprite.id);
+        item->setData(0, Qt::UserRole + 1, sprite.name);
+    }
+
+    for (int i = 0; i < spriteTree->topLevelItemCount(); ++i)
+    {
+        if (spriteTree->topLevelItem(i)->data(
+                0, Qt::UserRole).toString() == selectedSpriteId)
+        {
+            spriteTree->setCurrentItem(
+                spriteTree->topLevelItem(i)
+            );
+            break;
+        }
+    }
 }
 
 void MainWindow::refreshSceneExplorer()
 {
     sceneTree->clear();
 
+    if (!projectOpen)
+        return;
+
     for (const ProjectScene& scene : project.scenes)
     {
-        auto* item = new QTreeWidgetItem(sceneTree, {scene.name});
+        QTreeWidgetItem* item =
+            new QTreeWidgetItem(sceneTree, {scene.name});
+
         item->setData(0, Qt::UserRole, scene.id);
 
         if (scene.id == currentSceneId)
@@ -480,159 +740,99 @@ void MainWindow::refreshSceneExplorer()
     }
 }
 
-void MainWindow::showSelectedScene(
-    QTreeWidgetItem* item,
-    int column
-)
+void MainWindow::refreshProgrammingEditor()
 {
-    Q_UNUSED(column);
+    blockList->clear();
+    triggerTargetEdit->clear();
 
-    if (!item)
+    if (!projectOpen || selectedSpriteId.isEmpty())
+    {
+        parameterEditor->clear();
+        return;
+    }
+
+    SpriteDefinition* sprite =
+        project.findSprite(selectedSpriteId);
+
+    if (!sprite)
+    {
+        parameterEditor->clear();
+        return;
+    }
+
+    SpriteEventRack* rack =
+        project.findEventRack(selectedSpriteId, selectedEventType);
+
+    if (!rack)
         return;
 
-    const QString id = item->data(0, Qt::UserRole).toString();
+    triggerTargetEdit->setText(rack->triggerTarget);
 
-    if (!project.findScene(id))
-        return;
+    for (const VisualBlock& block : rack->blocks)
+    {
+        const QString label =
+            actionLabel(block.type);
 
-    currentSceneId = id;
-    sceneCanvas->setScene(id);
+        QListWidgetItem* item =
+            new QListWidgetItem(label, blockList);
 
-    statusBar()->showMessage(
-        "Scene: " + project.findScene(id)->name,
-        2500
-    );
+        item->setData(Qt::UserRole, block.id);
+    }
+
+    parameterEditor->clear();
 }
 
 void MainWindow::showSelectedAsset(
     QTreeWidgetItem* item,
-    int column
+    int
 )
 {
-    Q_UNUSED(column);
-
-    if (!item)
+    if (!item || !projectOpen)
         return;
 
-    if (previewMovie)
-    {
-        previewMovie->stop();
-        assetPreview->setMovie(nullptr);
-        delete previewMovie;
-        previewMovie = nullptr;
-    }
+    const QString id = item->data(0, Qt::UserRole).toString();
 
-    const QString assetId = item->data(0, Qt::UserRole).toString();
-
-    if (assetId.isEmpty())
-    {
-        assetPreview->setPixmap(QPixmap());
-        assetPreview->setText("Select an asset to preview it.");
-        assetDetails->clear();
+    if (id.isEmpty())
         return;
-    }
 
-    const ProjectAsset* asset = project.findAsset(assetId);
+    const ProjectAsset* asset = project.findAsset(id);
 
     if (!asset)
         return;
 
-    const QString absolutePath =
-        QDir(QFileInfo(projectFilePath).absolutePath()).filePath(asset->path);
-
-    assetPreview->setPixmap(QPixmap());
-    assetPreview->setText("");
-
-    if (asset->type == "sprite" || asset->type == "background")
-    {
-        if (asset->format == "gif")
-        {
-            previewMovie = new QMovie(absolutePath, QByteArray(), this);
-
-            if (previewMovie->isValid())
-            {
-                previewMovie->setScaledSize(QSize(300, 220));
-                assetPreview->setMovie(previewMovie);
-                previewMovie->start();
-            }
-            else
-            {
-                delete previewMovie;
-                previewMovie = nullptr;
-                assetPreview->setText("Could not load GIF preview.");
-            }
-        }
-        else
-        {
-            QPixmap pixmap(absolutePath);
-
-            if (!pixmap.isNull())
-            {
-                assetPreview->setPixmap(
-                    pixmap.scaled(
-                        QSize(300, 220),
-                        Qt::KeepAspectRatio,
-                        Qt::SmoothTransformation
-                    )
-                );
-            }
-            else
-            {
-                assetPreview->setText("Could not load image preview.");
-            }
-        }
-    }
-    else
-    {
-        assetPreview->setText(
-            "Sound Asset\n\n" + asset->name
-            + "\n\nAudio playback will be added separately."
-        );
-    }
-
-    assetDetails->setText(
-        QString(
-            "<b>%1</b><br>Type: %2<br>Format: %3<br>File: %4"
-        )
-        .arg(asset->name.toHtmlEscaped())
-        .arg(asset->type.toHtmlEscaped())
-        .arg(asset->format.toHtmlEscaped())
-        .arg(asset->path.toHtmlEscaped())
-    );
-
-    previewDock->show();
-}
-
-void MainWindow::placeSelectedSprite()
-{
-    if (!projectOpen)
-        return;
-
-    QTreeWidgetItem* item = assetTree->currentItem();
-
-    if (!item)
-        return;
-
-    const QString assetId = item->data(0, Qt::UserRole).toString();
-    const ProjectAsset* asset = project.findAsset(assetId);
-
-    if (!asset || asset->type != "sprite")
-    {
-        QMessageBox::information(
-            this,
-            "Place Sprite",
-            "Select a sprite from the Sprites section first."
-        );
-        return;
-    }
-
-    sceneCanvas->setPlacementAsset(assetId);
-    centralStack->setCurrentIndex(1);
-
     statusBar()->showMessage(
-        "Click a grid cell to place " + asset->name + ".",
+        asset->name + " — " + asset->path,
         5000
     );
+}
+
+void MainWindow::showSelectedSprite(
+    QTreeWidgetItem* item,
+    int
+)
+{
+    if (!item || !projectOpen)
+        return;
+
+    selectedSpriteId =
+        item->data(0, Qt::UserRole).toString();
+
+    refreshProgrammingEditor();
+}
+
+void MainWindow::showSelectedScene(
+    QTreeWidgetItem* item,
+    int
+)
+{
+    if (!item || !projectOpen)
+        return;
+
+    currentSceneId =
+        item->data(0, Qt::UserRole).toString();
+
+    sceneCanvas->setScene(currentSceneId);
+    refreshSceneExplorer();
 }
 
 void MainWindow::importAssets(const QString& assetType)
@@ -640,74 +840,41 @@ void MainWindow::importAssets(const QString& assetType)
     if (!projectOpen)
         return;
 
-    QString title;
     QString filter;
 
-    if (assetType == "sprite")
+    if (assetType == "sprite" || assetType == "background")
     {
-        title = "Import Sprites";
-        filter = "Image Files (*.png *.bmp *.gif)";
-    }
-    else if (assetType == "background")
-    {
-        title = "Import Backgrounds";
-        filter = "Image Files (*.png *.bmp *.gif)";
-    }
-    else if (assetType == "sound")
-    {
-        title = "Import Sounds";
-        filter = "Audio Files (*.wav *.mp3 *.ogg)";
+        filter = "Images (*.png *.bmp *.gif)";
     }
     else
     {
-        return;
+        filter = "Audio (*.wav *.mp3 *.ogg)";
     }
 
     const QStringList files = QFileDialog::getOpenFileNames(
-        this, title, QString(), filter
+        this,
+        "Import Assets",
+        QString(),
+        filter
     );
 
-    if (files.isEmpty())
-        return;
-
-    int importedCount = 0;
-    QStringList errors;
-
-    for (const QString& filePath : files)
+    for (const QString& file : files)
     {
         QString error;
 
-        if (project.importAsset(
+        if (!project.importAsset(
                 projectFilePath,
-                filePath,
+                file,
                 assetType,
                 error))
         {
-            ++importedCount;
-        }
-        else
-        {
-            errors.append(QFileInfo(filePath).fileName() + ": " + error);
+            QMessageBox::warning(this, "Import Failed", error);
+            continue;
         }
     }
 
-    if (importedCount > 0)
-    {
-        setModified(true);
-        refreshAssetExplorer();
-
-        statusBar()->showMessage(
-            QString("Imported %1 asset(s).").arg(importedCount),
-            4000
-        );
-    }
-
-    if (!errors.isEmpty())
-    {
-        QMessageBox::warning(
-            this, "Import Errors", errors.join("\n\n")
-        );
-    }
+    refreshAssetExplorer();
+    setModified(true);
 }
 
 void MainWindow::deleteSelectedAsset()
@@ -720,43 +887,210 @@ void MainWindow::deleteSelectedAsset()
     if (!item)
         return;
 
-    const QString assetId = item->data(0, Qt::UserRole).toString();
+    const QString id = item->data(0, Qt::UserRole).toString();
 
-    if (assetId.isEmpty())
+    if (id.isEmpty())
         return;
-
-    if (QMessageBox::question(
-            this,
-            "Delete Asset",
-            "Are you sure you want to delete this asset and its copied file?",
-            QMessageBox::Yes | QMessageBox::No,
-            QMessageBox::No) != QMessageBox::Yes)
-    {
-        return;
-    }
-
-    if (previewMovie)
-    {
-        previewMovie->stop();
-        assetPreview->setMovie(nullptr);
-        delete previewMovie;
-        previewMovie = nullptr;
-    }
 
     QString error;
 
-    if (!project.removeAsset(projectFilePath, assetId, error))
+    if (!project.removeAsset(projectFilePath, id, error))
     {
-        QMessageBox::critical(this, "Delete Error", error);
+        QMessageBox::warning(this, "Cannot Delete Asset", error);
         return;
     }
 
-    assetPreview->setPixmap(QPixmap());
-    assetPreview->setText("Select an asset to preview it.");
-    assetDetails->clear();
+    refreshAssetExplorer();
+    refreshSpriteExplorer();
+    setModified(true);
+}
+
+void MainWindow::assignImageToSprite()
+{
+    if (!projectOpen || selectedSpriteId.isEmpty())
+    {
+        QMessageBox::information(
+            this,
+            "Assign Image",
+            "Select a sprite in the Sprite Explorer first."
+        );
+        return;
+    }
+
+    QTreeWidgetItem* item = assetTree->currentItem();
+
+    if (!item)
+        return;
+
+    const QString assetId =
+        item->data(0, Qt::UserRole).toString();
+
+    const ProjectAsset* asset = project.findAsset(assetId);
+
+    if (!asset || asset->type != "sprite")
+    {
+        QMessageBox::warning(
+            this,
+            "Assign Image",
+            "Select an image from the Sprites asset category."
+        );
+        return;
+    }
+
+    SpriteDefinition* sprite =
+        project.findSprite(selectedSpriteId);
+
+    if (!sprite)
+        return;
+
+    sprite->imageAssetId = assetId;
+
+    refreshSpriteExplorer();
+
+    sceneCanvas->update();
+    setModified(true);
+}
+
+void MainWindow::createSprite()
+{
+    if (!projectOpen)
+        return;
+
+    bool accepted = false;
+
+    const QString name = QInputDialog::getText(
+        this,
+        "Create Sprite",
+        "Sprite name:",
+        QLineEdit::Normal,
+        QString(),
+        &accepted
+    );
+
+    if (!accepted)
+        return;
+
+    SpriteDefinition* sprite = project.createSprite(name);
+
+    if (!sprite)
+    {
+        QMessageBox::warning(
+            this,
+            "Create Sprite",
+            "The name is empty or already in use."
+        );
+        return;
+    }
+
+    selectedSpriteId = sprite->id;
+
+    refreshSpriteExplorer();
+    refreshProgrammingEditor();
 
     setModified(true);
-    refreshAssetExplorer();
+}
+
+void MainWindow::renameSprite()
+{
+    if (!projectOpen || selectedSpriteId.isEmpty())
+        return;
+
+    SpriteDefinition* sprite =
+        project.findSprite(selectedSpriteId);
+
+    if (!sprite)
+        return;
+
+    bool accepted = false;
+
+    const QString name = QInputDialog::getText(
+        this,
+        "Rename Sprite",
+        "New name:",
+        QLineEdit::Normal,
+        sprite->name,
+        &accepted
+    );
+
+    if (!accepted)
+        return;
+
+    const QString cleanName = name.trimmed();
+
+    if (cleanName.isEmpty())
+        return;
+
+    for (const SpriteDefinition& other : project.sprites)
+    {
+        if (other.id != sprite->id
+            && other.name.compare(
+                cleanName,
+                Qt::CaseInsensitive
+            ) == 0)
+        {
+            QMessageBox::warning(
+                this,
+                "Rename Sprite",
+                "Another sprite already uses that name."
+            );
+            return;
+        }
+    }
+
+    sprite->name = cleanName;
+
+    refreshSpriteExplorer();
+    sceneCanvas->update();
+
+    setModified(true);
+}
+
+void MainWindow::deleteSprite()
+{
+    if (!projectOpen || selectedSpriteId.isEmpty())
+        return;
+
+    const auto result = QMessageBox::question(
+        this,
+        "Delete Sprite",
+        "Delete this sprite definition?"
+    );
+
+    if (result != QMessageBox::Yes)
+        return;
+
+    if (!project.removeSprite(selectedSpriteId))
+    {
+        QMessageBox::warning(
+            this,
+            "Delete Sprite",
+            "This sprite is still used in a scene. Remove its scene instances first."
+        );
+        return;
+    }
+
+    selectedSpriteId.clear();
+
+    refreshSpriteExplorer();
+    refreshProgrammingEditor();
+
+    setModified(true);
+}
+
+void MainWindow::placeSelectedSprite()
+{
+    if (!projectOpen || selectedSpriteId.isEmpty())
+        return;
+
+    if (!project.findSprite(selectedSpriteId))
+        return;
+
+    sceneCanvas->setPlacementSprite(selectedSpriteId);
+    centralStack->setCurrentWidget(sceneCanvas);
+
+    statusBar()->showMessage(
+        "Click a grid cell to place the selected sprite."
+    );
 }
 
 void MainWindow::createScene()
@@ -766,44 +1100,47 @@ void MainWindow::createScene()
 
     bool accepted = false;
 
-    QString name = QInputDialog::getText(
+    const QString name = QInputDialog::getText(
         this,
         "New Scene",
-        "Scene Name:",
+        "Scene name:",
         QLineEdit::Normal,
-        "Scene " + QString::number(project.scenes.size() + 1),
+        "New Scene",
         &accepted
     );
 
-    if (!accepted)
+    if (!accepted || name.trimmed().isEmpty())
         return;
 
-    name = name.trimmed();
-
-    if (name.isEmpty())
-        return;
-
-    for (const ProjectScene& scene : project.scenes)
+    for (const ProjectScene& existing : project.scenes)
     {
-        if (scene.name.compare(name, Qt::CaseInsensitive) == 0)
+        if (existing.name.compare(
+            name.trimmed(),
+            Qt::CaseInsensitive
+        ) == 0)
         {
             QMessageBox::warning(
-                this, "Scene Exists", "A scene with that name already exists."
+                this,
+                "New Scene",
+                "A scene with that name already exists."
             );
             return;
         }
     }
 
     ProjectScene scene;
-    scene.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    scene.name = name;
+    scene.id = QUuid::createUuid().toString(
+        QUuid::WithoutBraces
+    );
+    scene.name = name.trimmed();
 
     project.scenes.append(scene);
+
     currentSceneId = scene.id;
 
-    refreshSceneExplorer();
     sceneCanvas->setScene(currentSceneId);
 
+    refreshSceneExplorer();
     setModified(true);
 }
 
@@ -819,36 +1156,37 @@ void MainWindow::renameScene()
 
     bool accepted = false;
 
-    QString name = QInputDialog::getText(
+    const QString name = QInputDialog::getText(
         this,
         "Rename Scene",
-        "Scene Name:",
+        "New name:",
         QLineEdit::Normal,
         scene->name,
         &accepted
     );
 
-    if (!accepted)
-        return;
-
-    name = name.trimmed();
-
-    if (name.isEmpty())
+    if (!accepted || name.trimmed().isEmpty())
         return;
 
     for (const ProjectScene& other : project.scenes)
     {
         if (other.id != scene->id
-            && other.name.compare(name, Qt::CaseInsensitive) == 0)
+            && other.name.compare(
+                name.trimmed(),
+                Qt::CaseInsensitive
+            ) == 0)
         {
             QMessageBox::warning(
-                this, "Scene Exists", "A scene with that name already exists."
+                this,
+                "Rename Scene",
+                "Another scene already uses that name."
             );
             return;
         }
     }
 
-    scene->name = name;
+    scene->name = name.trimmed();
+
     refreshSceneExplorer();
     setModified(true);
 }
@@ -860,26 +1198,22 @@ void MainWindow::deleteScene()
 
     if (project.scenes.size() <= 1)
     {
-        QMessageBox::information(
-            this, "Delete Scene", "A project must contain at least one scene."
+        QMessageBox::warning(
+            this,
+            "Delete Scene",
+            "A project must contain at least one scene."
         );
         return;
     }
 
-    ProjectScene* scene = project.findScene(currentSceneId);
+    const auto result = QMessageBox::question(
+        this,
+        "Delete Scene",
+        "Delete the selected scene and all its instances?"
+    );
 
-    if (!scene)
+    if (result != QMessageBox::Yes)
         return;
-
-    if (QMessageBox::question(
-            this,
-            "Delete Scene",
-            "Delete scene \"" + scene->name + "\"?",
-            QMessageBox::Yes | QMessageBox::No,
-            QMessageBox::No) != QMessageBox::Yes)
-    {
-        return;
-    }
 
     for (int i = 0; i < project.scenes.size(); ++i)
     {
@@ -892,10 +1226,160 @@ void MainWindow::deleteScene()
 
     currentSceneId = project.scenes.first().id;
 
-    refreshSceneExplorer();
     sceneCanvas->setScene(currentSceneId);
 
+    refreshSceneExplorer();
     setModified(true);
+}
+
+void MainWindow::addProgrammingBlock()
+{
+    if (!projectOpen || selectedSpriteId.isEmpty())
+        return;
+
+    const QString type =
+        blockTypeCombo->currentData().toString();
+
+    if (!project.addBlock(
+            selectedSpriteId,
+            selectedEventType,
+            type))
+    {
+        QMessageBox::warning(
+            this,
+            "Visual Programming",
+            "Could not add the selected block."
+        );
+        return;
+    }
+
+    refreshProgrammingEditor();
+
+    SpriteEventRack* rack =
+        project.findEventRack(selectedSpriteId, selectedEventType);
+
+    if (rack && !rack->blocks.isEmpty())
+    {
+        blockList->setCurrentRow(rack->blocks.size() - 1);
+    }
+
+    setModified(true);
+}
+
+void MainWindow::deleteProgrammingBlock()
+{
+    if (!projectOpen || selectedSpriteId.isEmpty())
+        return;
+
+    const int row = blockList->currentRow();
+
+    SpriteEventRack* rack =
+        project.findEventRack(selectedSpriteId, selectedEventType);
+
+    if (!rack || row < 0 || row >= rack->blocks.size())
+        return;
+
+    const QString id = rack->blocks[row].id;
+
+    if (!project.removeBlock(
+            selectedSpriteId,
+            selectedEventType,
+            id))
+    {
+        return;
+    }
+
+    refreshProgrammingEditor();
+    setModified(true);
+}
+
+void MainWindow::moveProgrammingBlock(int direction)
+{
+    if (!projectOpen || selectedSpriteId.isEmpty())
+        return;
+
+    const int row = blockList->currentRow();
+
+    SpriteEventRack* rack =
+        project.findEventRack(selectedSpriteId, selectedEventType);
+
+    if (!rack || row < 0 || row >= rack->blocks.size())
+        return;
+
+    const QString id = rack->blocks[row].id;
+
+    if (!project.moveBlock(
+            selectedSpriteId,
+            selectedEventType,
+            id,
+            direction))
+    {
+        return;
+    }
+
+    refreshProgrammingEditor();
+
+    blockList->setCurrentRow(row + (direction < 0 ? -1 : 1));
+
+    setModified(true);
+}
+
+void MainWindow::saveBlockParameters()
+{
+    if (!projectOpen || selectedSpriteId.isEmpty())
+        return;
+
+    const int row = blockList->currentRow();
+
+    SpriteEventRack* rack =
+        project.findEventRack(selectedSpriteId, selectedEventType);
+
+    if (!rack || row < 0 || row >= rack->blocks.size())
+        return;
+
+    QJsonParseError parseError;
+
+    const QJsonDocument document =
+        QJsonDocument::fromJson(
+            parameterEditor->toPlainText().toUtf8(),
+            &parseError
+        );
+
+    if (parseError.error != QJsonParseError::NoError
+        || !document.isObject())
+    {
+        QMessageBox::warning(
+            this,
+            "Invalid Parameters",
+            "Enter a valid JSON object for the block parameters."
+        );
+        return;
+    }
+
+    rack->blocks[row].parameters = document.object();
+
+    setModified(true);
+    statusBar()->showMessage("Block parameters saved.", 3000);
+}
+
+void MainWindow::saveEventTrigger()
+{
+    if (!projectOpen || selectedSpriteId.isEmpty())
+        return;
+
+    SpriteEventRack* rack =
+        project.findEventRack(selectedSpriteId, selectedEventType);
+
+    if (!rack)
+        return;
+
+    const QString value = triggerTargetEdit->text().trimmed();
+
+    if (rack->triggerTarget != value)
+    {
+        rack->triggerTarget = value;
+        setModified(true);
+    }
 }
 
 bool MainWindow::confirmDiscardChanges()
@@ -903,19 +1387,22 @@ bool MainWindow::confirmDiscardChanges()
     if (!modified)
         return true;
 
-    const auto result = QMessageBox::warning(
+    const auto result = QMessageBox::question(
         this,
         "Unsaved Changes",
-        "This project has unsaved changes.\n"
-        "Do you want to save them before continuing?",
-        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
+        "Save changes before continuing?",
         QMessageBox::Save
+            | QMessageBox::Discard
+            | QMessageBox::Cancel
     );
+
+    if (result == QMessageBox::Cancel)
+        return false;
 
     if (result == QMessageBox::Save)
         return saveProject();
 
-    return result == QMessageBox::Discard;
+    return true;
 }
 
 bool MainWindow::saveProject()
@@ -930,12 +1417,13 @@ bool MainWindow::saveProject()
 
     if (!project.save(projectFilePath, error))
     {
-        QMessageBox::critical(this, "Save Error", error);
+        QMessageBox::critical(this, "Save Failed", error);
         return false;
     }
 
     setModified(false);
-    statusBar()->showMessage("Project saved successfully.", 3000);
+
+    statusBar()->showMessage("Project saved.", 3000);
     return true;
 }
 
@@ -944,34 +1432,32 @@ bool MainWindow::saveProjectAs()
     if (!projectOpen)
         return false;
 
-    QString filePath = QFileDialog::getSaveFileName(
+    const QString path = QFileDialog::getSaveFileName(
         this,
-        "Save Project As",
-        projectFilePath.isEmpty()
-            ? project.name + ".svproj"
-            : projectFilePath,
-        "Sao Visual Projects (*.svproj)"
+        "Save Sao Visual Project",
+        QString(),
+        "Sao Visual Project (*.svproj)"
     );
 
-    if (filePath.isEmpty())
+    if (path.isEmpty())
         return false;
 
-    if (!filePath.endsWith(".svproj", Qt::CaseInsensitive))
-        filePath += ".svproj";
+    projectFilePath = path.endsWith(
+        ".svproj",
+        Qt::CaseInsensitive
+    ) ? path : path + ".svproj";
 
     QString error;
 
-    if (!project.save(filePath, error))
+    if (!project.save(projectFilePath, error))
     {
-        QMessageBox::critical(this, "Save Error", error);
+        QMessageBox::critical(this, "Save Failed", error);
         return false;
     }
 
-    projectFilePath = QFileInfo(filePath).absoluteFilePath();
-    sceneCanvas->setProject(&project, projectFilePath);
-
     setModified(false);
-    statusBar()->showMessage("Project saved successfully.", 3000);
+    updateWorkspace();
+
     return true;
 }
 
@@ -980,96 +1466,35 @@ void MainWindow::createProject()
     if (!confirmDiscardChanges())
         return;
 
-    QString parentDirectory = QFileDialog::getExistingDirectory(
-        this, "Choose Project Location"
-    );
-
-    if (parentDirectory.isEmpty())
-        return;
+    Project newProject;
 
     bool accepted = false;
 
-    QString projectName = QInputDialog::getText(
+    const QString name = QInputDialog::getText(
         this,
         "New Project",
-        "Project Name:",
+        "Project name:",
         QLineEdit::Normal,
-        "My Game",
+        "Untitled",
         &accepted
     );
 
     if (!accepted)
         return;
 
-    projectName = projectName.trimmed();
-
-    if (projectName.isEmpty()
-        || projectName == "."
-        || projectName == ".."
-        || projectName.contains(
-            QRegularExpression(R"([<>:"/\\|?*\x00-\x1F])")
-        )
-        || projectName.endsWith('.')
-        || projectName.endsWith(' '))
-    {
-        QMessageBox::warning(
-            this,
-            "Invalid Project Name",
-            "Please enter a valid Windows folder name."
-        );
-        return;
-    }
-
-    QDir parent(parentDirectory);
-
-    if (parent.exists(projectName))
-    {
-        QMessageBox::warning(
-            this,
-            "Project Already Exists",
-            "A folder with this name already exists."
-        );
-        return;
-    }
-
-    const QString projectDirectory = parent.filePath(projectName);
-
-    if (!parent.mkdir(projectName))
-    {
-        QMessageBox::critical(
-            this, "Project Error", "Could not create the project directory."
-        );
-        return;
-    }
-
-    Project newProject;
-    newProject.name = projectName;
-
-    const QString newFilePath =
-        QDir(projectDirectory).filePath(projectName + ".svproj");
-
-    QString error;
-
-    if (!newProject.save(newFilePath, error))
-    {
-        QMessageBox::critical(this, "Project Error", error);
-        return;
-    }
+    newProject.name =
+        name.trimmed().isEmpty() ? "Untitled" : name.trimmed();
 
     project = newProject;
-    projectFilePath = QFileInfo(newFilePath).absoluteFilePath();
+    projectFilePath.clear();
+
     projectOpen = true;
+    modified = true;
 
-    setModified(false);
+    currentSceneId = project.scenes.first().id;
+    selectedSpriteId.clear();
+
     updateWorkspace();
-    updateWindowTitle();
-
-    saveAction->setEnabled(true);
-    saveAsAction->setEnabled(true);
-    assetExplorerAction->setEnabled(true);
-    sceneExplorerAction->setEnabled(true);
-
-    statusBar()->showMessage("New project created successfully.", 4000);
 }
 
 void MainWindow::openProject()
@@ -1077,60 +1502,40 @@ void MainWindow::openProject()
     if (!confirmDiscardChanges())
         return;
 
-    QString filePath = QFileDialog::getOpenFileName(
+    const QString path = QFileDialog::getOpenFileName(
         this,
         "Open Sao Visual Project",
         QString(),
-        "Sao Visual Projects (*.svproj)"
+        "Sao Visual Project (*.svproj)"
     );
 
-    if (!filePath.isEmpty())
-        loadProject(filePath);
+    if (path.isEmpty())
+        return;
+
+    loadProject(path);
 }
 
 void MainWindow::loadProject(const QString& filePath)
 {
-    Project loadedProject;
+    Project loaded;
     QString error;
 
-    if (!Project::load(filePath, loadedProject, error))
+    if (!Project::load(filePath, loaded, error))
     {
-        QMessageBox::critical(this, "Project Loading Error", error);
+        QMessageBox::critical(this, "Open Failed", error);
         return;
     }
 
-    project = loadedProject;
-    projectFilePath = QFileInfo(filePath).absoluteFilePath();
+    project = loaded;
+    projectFilePath = filePath;
+
     projectOpen = true;
+    modified = false;
 
-    setModified(false);
+    currentSceneId = project.scenes.first().id;
+    selectedSpriteId.clear();
+
     updateWorkspace();
-    updateWindowTitle();
-
-    saveAction->setEnabled(true);
-    saveAsAction->setEnabled(true);
-    assetExplorerAction->setEnabled(true);
-    sceneExplorerAction->setEnabled(true);
-
-    statusBar()->showMessage("Project opened successfully.", 4000);
-}
-
-void MainWindow::setModified(bool value)
-{
-    modified = value;
-    updateWindowTitle();
-}
-
-void MainWindow::showAbout()
-{
-    QMessageBox::about(
-        this,
-        "About Sao Visual",
-        "<h2>Sao Visual</h2>"
-        "<p>Version 1.0.0</p>"
-        "<p>A visual game development application.</p>"
-        "<p>Developed by Neptune Corporation.</p>"
-    );
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)
@@ -1139,4 +1544,15 @@ void MainWindow::closeEvent(QCloseEvent* event)
         event->accept();
     else
         event->ignore();
+}
+
+void MainWindow::showAbout()
+{
+    QMessageBox::about(
+        this,
+        "About Sao Visual",
+        "Sao Visual 1.0\n"
+        "Visual Game Development Application\n\n"
+        "Neptune Corporation"
+    );
 }
