@@ -1157,8 +1157,20 @@ void MainWindow::createProject()
     if (!accepted)
         return;
 
-    newProject.name =
-        name.trimmed().isEmpty() ? "Untitled" : name.trimmed();
+    newProject.name = name.trimmed().isEmpty()
+        ? "Untitled"
+        : name.trimmed();
+
+    // Every new project starts with one scene.
+    ProjectScene initialScene;
+
+    initialScene.id = QUuid::createUuid().toString(
+        QUuid::WithoutBraces
+    );
+
+    initialScene.name = "Main Scene";
+
+    newProject.scenes.append(initialScene);
 
     project = newProject;
     projectFilePath.clear();
@@ -1166,7 +1178,7 @@ void MainWindow::createProject()
     projectOpen = true;
     modified = true;
 
-    currentSceneId = project.scenes.first().id;
+    currentSceneId = initialScene.id;
     selectedSpriteId.clear();
 
     updateWorkspace();
@@ -1197,8 +1209,43 @@ void MainWindow::loadProject(const QString& filePath)
 
     if (!Project::load(filePath, loaded, error))
     {
-        QMessageBox::critical(this, "Open Failed", error);
+        QMessageBox::critical(
+            this,
+            "Open Failed",
+            error
+        );
+
         return;
+    }
+
+    // Repair projects that contain no scenes.
+    if (loaded.scenes.isEmpty())
+    {
+        ProjectScene initialScene;
+
+        initialScene.id = QUuid::createUuid().toString(
+            QUuid::WithoutBraces
+        );
+
+        initialScene.name = "Main Scene";
+
+        loaded.scenes.append(initialScene);
+    }
+
+    // Repair missing scene identifiers.
+    for (ProjectScene& scene : loaded.scenes)
+    {
+        if (scene.id.isEmpty())
+        {
+            scene.id = QUuid::createUuid().toString(
+                QUuid::WithoutBraces
+            );
+        }
+
+        if (scene.name.trimmed().isEmpty())
+        {
+            scene.name = "Untitled Scene";
+        }
     }
 
     project = loaded;
