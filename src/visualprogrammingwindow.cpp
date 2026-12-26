@@ -725,3 +725,5 @@ void VisualProgrammingWindow::deleteSprite()
     refreshSprites();
     emit projectModified();
 }
+
+#include "visualprogrammingwindow.moc"
