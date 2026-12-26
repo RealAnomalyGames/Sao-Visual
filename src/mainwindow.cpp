@@ -221,12 +221,19 @@ void MainWindow::setupInterface()
             color: white;
         }
 
+        QDockWidget
+        {
+            color: #FFFFFF;
+            titlebar-close-icon: none;
+            titlebar-normal-icon: none;
+        }
+
         QDockWidget::title
         {
             background-color: #000080;
             color: #FFFFFF;
             padding: 5px;
-            border: 1px solid #404040;
+            text-align: left;
         }
     )";
 
