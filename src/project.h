@@ -1,13 +1,8 @@
-
 #pragma once
 
 #include <QString>
 #include <QList>
 #include <QJsonObject>
-
-// --------------------------------------------------
-// ASSETS
-// --------------------------------------------------
 
 struct ProjectAsset
 {
@@ -17,10 +12,6 @@ struct ProjectAsset
     QString path;
     QString format;
 };
-
-// --------------------------------------------------
-// VISUAL PROGRAMMING
-// --------------------------------------------------
 
 struct VisualBlock
 {
@@ -32,37 +23,22 @@ struct VisualBlock
 struct SpriteEventRack
 {
     QString eventType;
-
-    // Used by On Mouse, On Keyboard and On Collision.
     QString triggerTarget;
-
     QList<VisualBlock> blocks;
 };
-
-// --------------------------------------------------
-// SPRITE DEFINITIONS
-// --------------------------------------------------
 
 struct SpriteDefinition
 {
     QString id;
     QString name;
-
-    // Empty means this sprite has no visual image.
     QString imageAssetId;
-
     QList<SpriteEventRack> eventRacks;
 };
-
-// --------------------------------------------------
-// SCENE OBJECTS
-// --------------------------------------------------
 
 struct SceneSpriteInstance
 {
     QString id;
     QString spriteId;
-
     int x = 0;
     int y = 0;
 };
@@ -71,13 +47,8 @@ struct ProjectScene
 {
     QString id;
     QString name;
-
     QList<SceneSpriteInstance> sprites;
 };
-
-// --------------------------------------------------
-// PROJECT
-// --------------------------------------------------
 
 class Project
 {
@@ -98,7 +69,6 @@ public:
 
     Project();
 
-    // Project file operations.
     bool save(const QString& filePath, QString& error) const;
 
     static bool load(
@@ -107,7 +77,6 @@ public:
         QString& error
     );
 
-    // Asset operations.
     bool importAsset(
         const QString& projectFilePath,
         const QString& sourcePath,
@@ -121,18 +90,14 @@ public:
         QString& error
     );
 
-    // Sprite operations.
     SpriteDefinition* createSprite(const QString& name);
-
     bool removeSprite(const QString& spriteId);
 
     SpriteDefinition* findSprite(const QString& spriteId);
-
     const SpriteDefinition* findSprite(
         const QString& spriteId
     ) const;
 
-    // Visual programming operations.
     SpriteEventRack* findEventRack(
         const QString& spriteId,
         const QString& eventType
@@ -157,7 +122,13 @@ public:
         const QString& blockId
     );
 
-    // Scene operations.
+    bool moveBlock(
+        const QString& spriteId,
+        const QString& eventType,
+        const QString& blockId,
+        int direction
+    );
+
     ProjectScene* findScene(const QString& sceneId);
 
     const ProjectAsset* findAsset(
