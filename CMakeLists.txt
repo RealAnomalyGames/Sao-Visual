@@ -22,6 +22,8 @@ qt_add_executable(SaoVisual WIN32
     src/scenecanvas.cpp
     src/mainwindow.h
     src/mainwindow.cpp
+    src/visualprogrammingwindow.h
+    src/visualprogrammingwindow.cpp
 )
 
 target_link_libraries(SaoVisual PRIVATE
