@@ -1,3 +1,4 @@
+
 #include "scenecanvas.h"
 
 #include <QDir>
@@ -7,6 +8,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QUuid>
+#include <QFontMetrics>
 
 SceneCanvas::SceneCanvas(QWidget* parent)
     : QWidget(parent)
@@ -104,7 +106,6 @@ QRect SceneCanvas::spriteRect(
         return {};
 
     const QRect area = canvasRect();
-
     const int cellSize = project->gridSize;
 
     int width = cellSize;
@@ -207,10 +208,8 @@ void SceneCanvas::drawCanvas(QPainter& painter)
         const int px = area.left() + x * project->gridSize;
 
         painter.drawLine(
-            px,
-            area.top(),
-            px,
-            area.bottom()
+            px, area.top(),
+            px, area.bottom()
         );
     }
 
@@ -219,10 +218,8 @@ void SceneCanvas::drawCanvas(QPainter& painter)
         const int py = area.top() + y * project->gridSize;
 
         painter.drawLine(
-            area.left(),
-            py,
-            area.right(),
-            py
+            area.left(), py,
+            area.right(), py
         );
     }
 
@@ -247,18 +244,21 @@ void SceneCanvas::drawCanvas(QPainter& painter)
         }
         else
         {
-            // Editor-only representation of an invisible sprite.
             painter.fillRect(
                 destination,
                 QColor(0, 0, 128, 35)
             );
 
-            painter.setPen(QPen(QColor("#000080"), 1, Qt::DashLine));
+            painter.setPen(
+                QPen(QColor("#000080"), 1, Qt::DashLine)
+            );
+
             painter.drawRect(destination);
 
             painter.setPen(QColor("#000080"));
+
             painter.drawText(
-                destination,
+                destination.adjusted(2, 2, -2, -2),
                 Qt::AlignCenter,
                 sprite->name.left(10)
             );
@@ -326,12 +326,10 @@ void SceneCanvas::mousePressEvent(QMouseEvent* event)
         const int y =
             (position.y() - area.top()) / project->gridSize;
 
-        if (x < 0 || y < 0
-            || x >= project->resolutionWidth
-            || y >= project->resolutionHeight)
-        {
+        if (x < 0 || y < 0 ||
+            x >= project->resolutionWidth ||
+            y >= project->resolutionHeight)
             return;
-        }
 
         SceneSpriteInstance instance;
 
@@ -389,6 +387,7 @@ void SceneCanvas::mouseMoveEvent(QMouseEvent* event)
         return;
 
     const QRect area = canvasRect();
+    const QRect currentRect = spriteRect(*instance);
 
     const QPoint desiredPosition =
         event->pos() - dragOffset;
@@ -399,8 +398,22 @@ void SceneCanvas::mouseMoveEvent(QMouseEvent* event)
     int y = (desiredPosition.y() - area.top())
         / project->gridSize;
 
-    x = qBound(0, x, project->resolutionWidth - 1);
-    y = qBound(0, y, project->resolutionHeight - 1);
+    const int maxX = qMax(
+        0,
+        project->resolutionWidth -
+        qMax(1, (currentRect.width() + project->gridSize - 1)
+                 / project->gridSize)
+    );
+
+    const int maxY = qMax(
+        0,
+        project->resolutionHeight -
+        qMax(1, (currentRect.height() + project->gridSize - 1)
+                 / project->gridSize)
+    );
+
+    x = qBound(0, x, maxX);
+    y = qBound(0, y, maxY);
 
     if (instance->x != x || instance->y != y)
     {
