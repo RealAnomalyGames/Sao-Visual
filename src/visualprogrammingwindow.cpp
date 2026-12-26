@@ -40,27 +40,32 @@ public:
     explicit BlockPalette(QWidget* parent = nullptr)
         : QListWidget(parent)
     {
+        setSelectionMode(QAbstractItemView::SingleSelection);
         setDragEnabled(true);
         setDragDropMode(QAbstractItemView::DragOnly);
-        setDefaultDropAction(Qt::CopyAction);
-        setSelectionMode(QAbstractItemView::SingleSelection);
     }
 
 protected:
-    QMimeData* mimeData(
-        const QList<QListWidgetItem*>& items
-    ) const override
+    void startDrag(Qt::DropActions) override
     {
+        QListWidgetItem* item = currentItem();
+
+        if (!item)
+            return;
+
+        const QString type =
+            item->data(Qt::UserRole).toString();
+
+        if (type.isEmpty())
+            return;
+
         QMimeData* mime = new QMimeData;
+        mime->setText(type);
 
-        if (!items.isEmpty())
-        {
-            mime->setText(
-                items.first()->data(Qt::UserRole).toString()
-            );
-        }
+        QDrag* drag = new QDrag(this);
+        drag->setMimeData(mime);
 
-        return mime;
+        drag->exec(Qt::CopyAction, Qt::CopyAction);
     }
 };
 
@@ -78,6 +83,8 @@ public:
         setSpacing(3);
 
         setAcceptDrops(true);
+        viewport()->setAcceptDrops(true);
+
         setDragDropMode(QAbstractItemView::DropOnly);
         setDefaultDropAction(Qt::CopyAction);
         setDropIndicatorShown(true);
@@ -92,11 +99,10 @@ protected:
         {
             event->setDropAction(Qt::CopyAction);
             event->accept();
+            return;
         }
-        else
-        {
-            event->ignore();
-        }
+
+        event->ignore();
     }
 
     void dragMoveEvent(QDragMoveEvent* event) override
@@ -105,31 +111,28 @@ protected:
         {
             event->setDropAction(Qt::CopyAction);
             event->accept();
+            return;
         }
-        else
-        {
-            event->ignore();
-        }
+
+        event->ignore();
     }
 
     void dropEvent(QDropEvent* event) override
     {
-        const QString type = event->mimeData()->text();
+        const QString type =
+            event->mimeData()->text().trimmed();
 
         const bool validBlock =
             Project::eventTypes().contains(type) ||
             Project::actionTypes().contains(type);
 
-        if (!validBlock)
+        if (!validBlock || !onBlockDropped)
         {
             event->ignore();
             return;
         }
 
-        if (onBlockDropped)
-        {
-            onBlockDropped(type);
-        }
+        onBlockDropped(type);
 
         event->setDropAction(Qt::CopyAction);
         event->accept();
