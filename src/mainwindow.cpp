@@ -163,7 +163,6 @@ void MainWindow::setupInterface()
     setupAssetDock();
     setupSpriteDock();
     setupSceneDock();
-    setupProgrammingDock();
 
     const QString classicStyle = R"(
         QMainWindow, QWidget {
@@ -288,7 +287,7 @@ void MainWindow::setupMenus()
             sceneDock, &QDockWidget::show);
 
     connect(programmingAction, &QAction::triggered,
-            programmingDock, &QDockWidget::show);
+            this, &MainWindow::openVisualProgramming);
 
     QMenu* gameMenu = menuBar()->addMenu("&Game");
 
