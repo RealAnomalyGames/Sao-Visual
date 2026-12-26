@@ -16,15 +16,12 @@ find_package(Qt6 REQUIRED COMPONENTS Widgets)
 
 qt_add_executable(SaoVisual WIN32
     src/main.cpp
-
-    src/mainwindow.h
-    src/mainwindow.cpp
-
     src/project.h
     src/project.cpp
-
     src/scenecanvas.h
     src/scenecanvas.cpp
+    src/mainwindow.h
+    src/mainwindow.cpp
 )
 
 target_link_libraries(SaoVisual PRIVATE
