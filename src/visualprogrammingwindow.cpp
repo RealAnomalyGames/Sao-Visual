@@ -76,8 +76,10 @@ public:
         setMovement(QListView::Static);
         setResizeMode(QListView::Adjust);
         setSpacing(3);
+
         setAcceptDrops(true);
         setDragDropMode(QAbstractItemView::DropOnly);
+        setDefaultDropAction(Qt::CopyAction);
         setDropIndicatorShown(true);
     }
 
@@ -87,34 +89,50 @@ protected:
     void dragEnterEvent(QDragEnterEvent* event) override
     {
         if (event->mimeData()->hasText())
-            event->acceptProposedAction();
+        {
+            event->setDropAction(Qt::CopyAction);
+            event->accept();
+        }
         else
+        {
             event->ignore();
+        }
     }
 
     void dragMoveEvent(QDragMoveEvent* event) override
     {
         if (event->mimeData()->hasText())
-            event->acceptProposedAction();
+        {
+            event->setDropAction(Qt::CopyAction);
+            event->accept();
+        }
         else
+        {
             event->ignore();
+        }
     }
 
     void dropEvent(QDropEvent* event) override
     {
         const QString type = event->mimeData()->text();
 
-        if ((Project::actionTypes().contains(type) || Project::eventTypes().contains(type)))
-        {
-            if (onBlockDropped)
-                onBlockDropped(type);
+        const bool validBlock =
+            Project::eventTypes().contains(type) ||
+            Project::actionTypes().contains(type);
 
-            event->acceptProposedAction();
-        }
-        else
+        if (!validBlock)
         {
             event->ignore();
+            return;
         }
+
+        if (onBlockDropped)
+        {
+            onBlockDropped(type);
+        }
+
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
     }
 };
 
