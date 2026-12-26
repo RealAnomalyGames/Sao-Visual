@@ -4,6 +4,7 @@
 #include <QComboBox>
 #include <QListWidget>
 #include <QListWidgetItem>
+#include <QFile>
 #include <QLabel>
 #include <QPushButton>
 #include <QToolButton>
@@ -360,22 +361,35 @@ void VisualProgrammingWindow::setupInterface()
     connect(rackBlocks, &QListWidget::itemClicked,
             this, &VisualProgrammingWindow::selectBlock);
 
-    auto* dropList = static_cast<RackBlockList*>(rackBlocks);
-    dropList->onBlockDropped = [this](const QString& type) {
-        addBlock(type);
-    };
-
     QStringList allTypes = Project::eventTypes();
     allTypes.append(Project::actionTypes());
+
+    blockPalette->setViewMode(QListView::ListMode);
+    blockPalette->setIconSize(QSize(32, 32));
+    blockPalette->setSpacing(2);
+    blockPalette->setUniformItemSizes(true);
+
     for (const QString& type : allTypes)
     {
         QListWidgetItem* item = new QListWidgetItem(
-            QIcon(iconPath(type)), "", blockPalette);
+            blockDisplayName(type)
+        );
 
         item->setData(Qt::UserRole, type);
+
         item->setToolTip(
             blockDisplayName(type) + "\n\n" +
-            blockDescription(type));
+            blockDescription(type)
+        );
+
+        const QString path = iconPath(type);
+
+        if (QFile::exists(path))
+        {
+            item->setIcon(QIcon(path));
+        }
+
+        blockPalette->addItem(item);
     }
 }
 
