@@ -1,15 +1,58 @@
-
 #include "project.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileInfoList>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QJsonValue>
+#include <QJsonParseError>
 #include <QSaveFile>
+#include <QUuid>
 
-bool Project::save(const QString& filePath, QString& error) const
+static QString assetDirectory(const QString& type)
+{
+    if (type == "sprite")
+        return "assets/sprites";
+
+    if (type == "background")
+        return "assets/backgrounds";
+
+    if (type == "sound")
+        return "assets/sounds";
+
+    return {};
+}
+
+static bool isSupportedFormat(
+    const QString& type,
+    const QString& extension
+)
+{
+    const QString ext = extension.toLower();
+
+    if (type == "sprite" || type == "background")
+    {
+        return ext == "png"
+            || ext == "bmp"
+            || ext == "gif";
+    }
+
+    if (type == "sound")
+    {
+        return ext == "wav"
+            || ext == "mp3"
+            || ext == "ogg";
+    }
+
+    return false;
+}
+
+bool Project::save(
+    const QString& filePath,
+    QString& error
+) const
 {
     QFileInfo info(filePath);
     QDir directory(info.absolutePath());
@@ -20,10 +63,41 @@ bool Project::save(const QString& filePath, QString& error) const
         return false;
     }
 
+    const QStringList directories = {
+        "assets/sprites",
+        "assets/backgrounds",
+        "assets/sounds",
+        "scenes"
+    };
+
+    for (const QString& path : directories)
+    {
+        if (!directory.mkpath(path))
+        {
+            error = "Could not create project directory: " + path;
+            return false;
+        }
+    }
+
     QJsonObject resolution;
     resolution["width"] = resolutionWidth;
     resolution["height"] = resolutionHeight;
     resolution["grid_size"] = gridSize;
+
+    QJsonArray assetArray;
+
+    for (const ProjectAsset& asset : assets)
+    {
+        QJsonObject object;
+
+        object["id"] = asset.id;
+        object["name"] = asset.name;
+        object["type"] = asset.type;
+        object["path"] = asset.path;
+        object["format"] = asset.format;
+
+        assetArray.append(object);
+    }
 
     QJsonObject root;
     root["format_version"] = 1;
@@ -33,6 +107,7 @@ bool Project::save(const QString& filePath, QString& error) const
     root["version"] = version;
     root["resolution"] = resolution;
     root["steps_per_second"] = stepsPerSecond;
+    root["assets"] = assetArray;
 
     QJsonDocument document(root);
 
@@ -54,22 +129,6 @@ bool Project::save(const QString& filePath, QString& error) const
         return false;
     }
 
-    const QStringList directories = {
-        "assets/sprites",
-        "assets/backgrounds",
-        "assets/sounds",
-        "scenes"
-    };
-
-    for (const QString& path : directories)
-    {
-        if (!directory.mkpath(path))
-        {
-            error = "Could not create project directory: " + path;
-            return false;
-        }
-    }
-
     return true;
 }
 
@@ -89,12 +148,14 @@ bool Project::load(
     }
 
     QJsonParseError parseError;
+
     QJsonDocument document =
         QJsonDocument::fromJson(file.readAll(), &parseError);
 
     if (parseError.error != QJsonParseError::NoError)
     {
-        error = "Invalid project JSON:\n" + parseError.errorString();
+        error = "Invalid project JSON:\n"
+                + parseError.errorString();
         return false;
     }
 
@@ -157,6 +218,197 @@ bool Project::load(
         return false;
     }
 
+    // The assets array is optional for compatibility with older M1 projects.
+    if (root.contains("assets"))
+    {
+        if (!root["assets"].isArray())
+        {
+            error = "The project asset registry is invalid.";
+            return false;
+        }
+
+        QJsonArray assetArray = root["assets"].toArray();
+
+        for (const QJsonValue& value : assetArray)
+        {
+            if (!value.isObject())
+            {
+                error = "An asset entry is invalid.";
+                return false;
+            }
+
+            QJsonObject object = value.toObject();
+
+            if (!object["id"].isString()
+                || !object["name"].isString()
+                || !object["type"].isString()
+                || !object["path"].isString()
+                || !object["format"].isString())
+            {
+                error = "An asset entry is missing required properties.";
+                return false;
+            }
+
+            ProjectAsset asset;
+
+            asset.id = object["id"].toString();
+            asset.name = object["name"].toString();
+            asset.type = object["type"].toString();
+            asset.path = object["path"].toString();
+            asset.format = object["format"].toString();
+
+            if (asset.id.isEmpty()
+                || asset.name.isEmpty()
+                || assetDirectory(asset.type).isEmpty())
+            {
+                error = "An asset entry contains invalid values.";
+                return false;
+            }
+
+            loaded.assets.append(asset);
+        }
+    }
+
     project = loaded;
     return true;
+}
+
+bool Project::importAsset(
+    const QString& projectFilePath,
+    const QString& sourcePath,
+    const QString& assetType,
+    QString& error
+)
+{
+    QFileInfo sourceInfo(sourcePath);
+
+    if (!sourceInfo.exists() || !sourceInfo.isFile())
+    {
+        error = "The selected asset file does not exist.";
+        return false;
+    }
+
+    const QString folder = assetDirectory(assetType);
+
+    if (folder.isEmpty())
+    {
+        error = "Unknown asset type.";
+        return false;
+    }
+
+    const QString extension = sourceInfo.suffix().toLower();
+
+    if (!isSupportedFormat(assetType, extension))
+    {
+        error = "This file format is not supported for "
+                + assetType + " assets.";
+        return false;
+    }
+
+    QFileInfo projectInfo(projectFilePath);
+    QDir projectDirectory(projectInfo.absolutePath());
+
+    if (!projectDirectory.exists()
+        && !projectDirectory.mkpath("."))
+    {
+        error = "Could not create the project directory.";
+        return false;
+    }
+
+    if (!projectDirectory.mkpath(folder))
+    {
+        error = "Could not create asset directory: " + folder;
+        return false;
+    }
+
+    QDir destinationDirectory(
+        projectDirectory.filePath(folder)
+    );
+
+    QString baseName = sourceInfo.completeBaseName();
+    QString fileName = sourceInfo.fileName();
+
+    QString destinationPath =
+        destinationDirectory.filePath(fileName);
+
+    int counter = 2;
+
+    while (QFileInfo::exists(destinationPath))
+    {
+        fileName = baseName
+            + "_" + QString::number(counter)
+            + "." + extension;
+
+        destinationPath =
+            destinationDirectory.filePath(fileName);
+
+        ++counter;
+    }
+
+    if (!QFile::copy(sourceInfo.absoluteFilePath(), destinationPath))
+    {
+        error = "Could not copy the asset into the project.";
+        return false;
+    }
+
+    ProjectAsset asset;
+
+    asset.id = QUuid::createUuid().toString(
+        QUuid::WithoutBraces
+    );
+
+    asset.name = sourceInfo.completeBaseName();
+    asset.type = assetType;
+    asset.path = folder + "/" + fileName;
+    asset.format = extension;
+
+    assets.append(asset);
+
+    return true;
+}
+
+bool Project::removeAsset(
+    const QString& projectFilePath,
+    const QString& assetId,
+    QString& error
+)
+{
+    for (int i = 0; i < assets.size(); ++i)
+    {
+        if (assets[i].id != assetId)
+            continue;
+
+        const ProjectAsset asset = assets[i];
+
+        const QString expectedDirectory =
+            assetDirectory(asset.type);
+
+        if (expectedDirectory.isEmpty()
+            || !asset.path.startsWith(expectedDirectory + "/"))
+        {
+            error = "The asset path is invalid.";
+            return false;
+        }
+
+        QDir projectDirectory(
+            QFileInfo(projectFilePath).absolutePath()
+        );
+
+        const QString absolutePath =
+            projectDirectory.filePath(asset.path);
+
+        QFileInfo fileInfo(absolutePath);
+
+        if (fileInfo.exists() && !QFile::remove(absolutePath))
+        {
+            error = "Could not delete the asset file.";
+            return false;
+        }
+
+        assets.removeAt(i);
+        return true;
+    }
+
+    error = "The requested asset could not be found.";
+    return false;
 }
