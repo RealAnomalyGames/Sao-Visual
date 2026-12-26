@@ -32,6 +32,7 @@
 #include <QPixmap>
 #include <QDir>
 #include <QUuid>
+#include <QMap>
 
 namespace
 {
