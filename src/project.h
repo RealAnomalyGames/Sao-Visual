@@ -14,6 +14,28 @@ struct ProjectAsset
     QString format;
 };
 
+struct VisualBlock
+{
+    QString id;
+    QString type;
+    QJsonObject parameters;
+};
+
+struct SpriteEventRack
+{
+    QString id;
+    QString eventType;
+    QList<VisualBlock> blocks;
+};
+
+struct SpriteDefinition
+{
+    QString id;
+    QString name;
+    QString imageAssetId;
+    QList<SpriteEventRack> racks;
+};
+
 struct SceneSpriteInstance
 {
     QString id;
@@ -27,31 +49,6 @@ struct ProjectScene
     QString id;
     QString name;
     QList<SceneSpriteInstance> sprites;
-};
-
-struct SpriteDefinition
-{
-    QString id;
-    QString name;
-    QString imageAssetId;
-    QList<QString> eventRackIds;
-};
-
-struct VisualBlock
-{
-    QString id;
-    QString type;
-    QJsonObject parameters;
-};
-
-struct SpriteEventRack
-{
-    QString id;
-    QString name;
-    QString eventType;
-    QString triggerTarget;
-    QList<QString> assignedSpriteIds;
-    QList<VisualBlock> blocks;
 };
 
 class Project
@@ -68,75 +65,59 @@ public:
     int stepsPerSecond = 10;
 
     QList<ProjectAsset> assets;
-    QList<ProjectScene> scenes;
     QList<SpriteDefinition> sprites;
-    QList<SpriteEventRack> eventRacks;
+    QList<ProjectScene> scenes;
 
     Project();
 
     bool save(const QString& filePath, QString& error) const;
+    static bool load(const QString& filePath, Project& project,
+                     QString& error);
 
-    static bool load(
-        const QString& filePath,
-        Project& project,
-        QString& error
-    );
+    bool importAsset(const QString& projectFilePath,
+                     const QString& sourcePath,
+                     const QString& assetType,
+                     QString& error);
 
-    bool importAsset(
-        const QString& projectFilePath,
-        const QString& sourcePath,
-        const QString& assetType,
-        QString& error
-    );
+    bool removeAsset(const QString& projectFilePath,
+                     const QString& assetId,
+                     QString& error);
 
-    bool removeAsset(
-        const QString& projectFilePath,
-        const QString& assetId,
-        QString& error
-    );
+    SpriteDefinition* findSprite(const QString& id);
+    const SpriteDefinition* findSprite(const QString& id) const;
 
-    ProjectScene* findScene(const QString& sceneId);
-    const ProjectAsset* findAsset(const QString& assetId) const;
+    ProjectScene* findScene(const QString& id);
+    const ProjectAsset* findAsset(const QString& id) const;
 
-    SpriteDefinition* findSprite(const QString& spriteId);
-    const SpriteDefinition* findSprite(const QString& spriteId) const;
+    SpriteDefinition* createSprite(const QString& name,
+                                   const QString& imageAssetId = QString());
 
-    SpriteEventRack* findEventRack(const QString& rackId);
-    const SpriteEventRack* findEventRack(const QString& rackId) const;
-
-    SpriteEventRack* createEventRack(
-        const QString& name,
-        const QString& eventType
-    );
-
-    bool assignRackToSprite(
-        const QString& rackId,
-        const QString& spriteId
-    );
-
-    bool unassignRackFromSprite(
-        const QString& rackId,
-        const QString& spriteId
-    );
-
-    bool removeEventRack(const QString& rackId);
-
-    SpriteDefinition* createSprite(const QString& name);
     bool removeSprite(const QString& spriteId);
 
-    bool addBlock(
-        const QString& rackId,
-        const QString& blockType
-    );
+    SpriteEventRack* findRack(const QString& spriteId,
+                              const QString& eventType);
 
-    bool removeBlock(
-        const QString& rackId,
-        const QString& blockId
-    );
+    VisualBlock* findBlock(const QString& spriteId,
+                           const QString& eventType,
+                           const QString& blockId);
 
-    bool moveBlock(
-        const QString& rackId,
-        const QString& blockId,
-        int direction
-    );
+    bool addActionBlock(const QString& spriteId,
+                        const QString& eventType,
+                        const QString& blockType);
+
+    bool removeActionBlock(const QString& spriteId,
+                           const QString& eventType,
+                           const QString& blockId);
+
+    bool moveActionBlock(const QString& spriteId,
+                         const QString& eventType,
+                         int from,
+                         int to);
+
+    static QStringList eventTypes();
+    static QStringList actionTypes();
+
+private:
+    static SpriteEventRack createRack(const QString& eventType);
+    static VisualBlock createEventBlock(const QString& eventType);
 };
