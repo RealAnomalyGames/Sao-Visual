@@ -1,7 +1,7 @@
-
 #pragma once
 
 #include <QString>
+#include <QStringList>
 #include <QList>
 #include <QJsonObject>
 
@@ -25,6 +25,7 @@ struct SpriteEventRack
 {
     QString id;
     QString eventType;
+    QString triggerTarget;
     QList<VisualBlock> blocks;
 };
 
@@ -91,11 +92,12 @@ public:
 
     SpriteDefinition* createSprite(const QString& name,
                                    const QString& imageAssetId = QString());
-
     bool removeSprite(const QString& spriteId);
 
     SpriteEventRack* findRack(const QString& spriteId,
                               const QString& eventType);
+    SpriteEventRack* findEventRack(const QString& spriteId,
+                                   const QString& eventType);
 
     VisualBlock* findBlock(const QString& spriteId,
                            const QString& eventType,
@@ -104,15 +106,25 @@ public:
     bool addActionBlock(const QString& spriteId,
                         const QString& eventType,
                         const QString& blockType);
-
     bool removeActionBlock(const QString& spriteId,
                            const QString& eventType,
                            const QString& blockId);
-
     bool moveActionBlock(const QString& spriteId,
                          const QString& eventType,
                          int from,
                          int to);
+
+    // Compatibility methods used by the original MainWindow editor.
+    bool addBlock(const QString& spriteId,
+                  const QString& eventType,
+                  const QString& blockType);
+    bool removeBlock(const QString& spriteId,
+                     const QString& eventType,
+                     const QString& blockId);
+    bool moveBlock(const QString& spriteId,
+                   const QString& eventType,
+                   const QString& blockId,
+                   int direction);
 
     static QStringList eventTypes();
     static QStringList actionTypes();
