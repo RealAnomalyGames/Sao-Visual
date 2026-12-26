@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "scenecanvas.h"
+#include "visualprogrammingwindow.h"
 
 #include <QAction>
 #include <QApplication>
@@ -301,6 +302,18 @@ void MainWindow::setupMenus()
 
     connect(aboutAction, &QAction::triggered,
             this, &MainWindow::showAbout);
+
+    QMenu* toolsMenu = menuBar()->addMenu("&Tools");
+
+    QAction* visualProgrammingAction =
+        toolsMenu->addAction("Visual Programming");
+
+    connect(
+        visualProgrammingAction,
+        &QAction::triggered,
+        this,
+        &MainWindow::openVisualProgramming
+    );
 }
 
 void MainWindow::setupAssetDock()
@@ -1556,4 +1569,54 @@ void MainWindow::showAbout()
         "Visual Game Development Application\n\n"
         "Neptune Corporation"
     );
+}
+
+void MainWindow::openVisualProgramming()
+{
+    if (!projectOpen)
+    {
+        QMessageBox::information(
+            this,
+            "Visual Programming",
+            "Open or create a project first."
+        );
+        return;
+    }
+
+    if (visualProgrammingWindow)
+    {
+        visualProgrammingWindow->show();
+        visualProgrammingWindow->raise();
+        visualProgrammingWindow->activateWindow();
+        return;
+    }
+
+    visualProgrammingWindow =
+        new VisualProgrammingWindow(&project, this);
+
+    visualProgrammingWindow->setAttribute(
+        Qt::WA_DeleteOnClose
+    );
+
+    connect(
+        visualProgrammingWindow,
+        &VisualProgrammingWindow::projectModified,
+        this,
+        [this]()
+        {
+            setModified(true);
+        }
+    );
+
+    connect(
+        visualProgrammingWindow,
+        &QObject::destroyed,
+        this,
+        [this]()
+        {
+            visualProgrammingWindow = nullptr;
+        }
+    );
+
+    visualProgrammingWindow->show();
 }
