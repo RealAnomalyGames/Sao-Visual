@@ -1,9 +1,12 @@
-
 local APP_NAME = "Sao Visual"
 local APP_VERSION = "1.0.0"
 local PROJECT_EXTENSION = ".svproj"
 
 local ffi = require("ffi")
+
+-- =========================================================
+-- WINDOWS API
+-- =========================================================
 
 ffi.cdef[[
 typedef unsigned short WCHAR;
@@ -16,9 +19,9 @@ typedef void* HINSTANCE;
 typedef void* LPVOID;
 typedef const WCHAR* LPCWSTR;
 typedef WCHAR* LPWSTR;
-typedef long LONG;
 typedef long long LPARAM;
 typedef unsigned int UINT;
+typedef unsigned long ULONG_PTR;
 
 typedef struct {
     DWORD lStructSize;
@@ -45,7 +48,7 @@ typedef struct {
 
 typedef struct {
     HWND hwndOwner;
-    LPCWSTR pidlRoot;
+    LPVOID pidlRoot;
     LPWSTR pszDisplayName;
     LPCWSTR lpszTitle;
     UINT ulFlags;
@@ -53,16 +56,6 @@ typedef struct {
     LPARAM lParam;
     int iImage;
 } BROWSEINFOW;
-
-int MultiByteToWideChar(
-    unsigned int, DWORD, const char*, int,
-    WCHAR*, int
-);
-
-int WideCharToMultiByte(
-    unsigned int, DWORD, const WCHAR*, int,
-    char*, int, const char*, BOOL*
-);
 
 typedef struct {
     DWORD dwFileAttributes;
@@ -80,9 +73,8 @@ typedef struct {
     WCHAR cAlternateFileName[14];
 } WIN32_FIND_DATAW;
 
-HANDLE FindFirstFileW(LPCWSTR, WIN32_FIND_DATAW*);
-BOOL FindNextFileW(HANDLE, WIN32_FIND_DATAW*);
-BOOL FindClose(HANDLE);
+int MultiByteToWideChar(UINT, DWORD, const char*, int, WCHAR*, int);
+int WideCharToMultiByte(UINT, DWORD, const WCHAR*, int, char*, int, const char*, BOOL*);
 
 BOOL GetOpenFileNameW(OPENFILENAMEW*);
 LPVOID SHBrowseForFolderW(BROWSEINFOW*);
@@ -93,6 +85,20 @@ BOOL CreateDirectoryW(LPCWSTR, LPVOID);
 BOOL CopyFileW(LPCWSTR, LPCWSTR, BOOL);
 BOOL DeleteFileW(LPCWSTR);
 BOOL MoveFileW(LPCWSTR, LPCWSTR);
+DWORD GetFileAttributesW(LPCWSTR);
+
+HANDLE FindFirstFileW(LPCWSTR, WIN32_FIND_DATAW*);
+BOOL FindNextFileW(HANDLE, WIN32_FIND_DATAW*);
+BOOL FindClose(HANDLE);
+
+HANDLE CreateFileW(
+    LPCWSTR, DWORD, DWORD, LPVOID, DWORD, DWORD, HANDLE
+);
+BOOL ReadFile(HANDLE, LPVOID, DWORD, DWORD*, LPVOID);
+BOOL WriteFile(HANDLE, const void*, DWORD, DWORD*, LPVOID);
+BOOL CloseHandle(HANDLE);
+DWORD GetFileSize(HANDLE, DWORD*);
+DWORD GetLastError(void);
 ]]
 
 local kernel32 = ffi.load("kernel32")
@@ -101,9 +107,21 @@ local shell32 = ffi.load("shell32")
 local ole32 = ffi.load("ole32")
 
 local CP_UTF8 = 65001
+local INVALID_HANDLE = ffi.cast("HANDLE", -1)
+local INVALID_ATTRIBUTES = 0xFFFFFFFF
+
+local GENERIC_READ = 0x80000000
+local GENERIC_WRITE = 0x40000000
+local FILE_SHARE_READ = 1
+local OPEN_EXISTING = 3
+local CREATE_NEW = 1
+local CREATE_ALWAYS = 2
+local FILE_ATTRIBUTE_NORMAL = 0x80
+local FILE_ATTRIBUTE_DIRECTORY = 0x10
 
 local function toWide(value)
     value = tostring(value or "")
+
     local size = kernel32.MultiByteToWideChar(
         CP_UTF8, 0, value, -1, nil, 0
     )
@@ -112,36 +130,36 @@ local function toWide(value)
         return nil
     end
 
-    local buffer = ffi.new("wchar_t[?]", size)
+    local result = ffi.new("WCHAR[?]", size)
 
-    kernel32.MultiByteToWideChar(
-        CP_UTF8, 0, value, -1, buffer, size
-    )
-
-    return buffer
-end
-
-local function toWideMulti(value)
-    local length = #value
-
-    local needed = kernel32.MultiByteToWideChar(
-        CP_UTF8, 0, value, length, nil, 0
-    )
-
-    if needed <= 0 then
+    if kernel32.MultiByteToWideChar(
+        CP_UTF8, 0, value, -1, result, size
+    ) <= 0 then
         return nil
     end
 
-    local buffer = ffi.new("WCHAR[?]", needed + 2)
+    return result
+end
 
-    kernel32.MultiByteToWideChar(
-        CP_UTF8, 0, value, length, buffer, needed
+local function toWideMulti(value)
+    local size = kernel32.MultiByteToWideChar(
+        CP_UTF8, 0, value, #value, nil, 0
     )
 
-    buffer[needed] = 0
-    buffer[needed + 1] = 0
+    if size <= 0 then
+        return nil
+    end
 
-    return buffer
+    local result = ffi.new("WCHAR[?]", size + 2)
+
+    kernel32.MultiByteToWideChar(
+        CP_UTF8, 0, value, #value, result, size
+    )
+
+    result[size] = 0
+    result[size + 1] = 0
+
+    return result
 end
 
 local function fromWide(value)
@@ -157,24 +175,52 @@ local function fromWide(value)
         return ""
     end
 
-    local buffer = ffi.new("char[?]", size)
+    local result = ffi.new("char[?]", size)
 
     kernel32.WideCharToMultiByte(
-        CP_UTF8, 0, value, -1, buffer, size, nil, nil
+        CP_UTF8, 0, value, -1, result, size, nil, nil
     )
 
-    return ffi.string(buffer)
+    return ffi.string(result)
 end
 
 local function normalizePath(path)
-    return tostring(path or ""):gsub("/", "\\"):gsub("\\+$", "")
+    path = tostring(path or ""):gsub("/", "\\")
+    return path:gsub("\\+$", "")
 end
 
 local function joinPath(a, b)
     return normalizePath(a) .. "\\" .. b
 end
 
-local function createDirectory(path)
+local function getAttributes(path)
+    local wide = toWide(path)
+
+    if not wide then
+        return nil
+    end
+
+    local result = kernel32.GetFileAttributesW(wide)
+
+    if result == INVALID_ATTRIBUTES then
+        return nil
+    end
+
+    return tonumber(result)
+end
+
+local function pathExists(path)
+    return getAttributes(path) ~= nil
+end
+
+local function directoryExists(path)
+    local attributes = getAttributes(path)
+
+    return attributes ~= nil
+        and bit.band(attributes, FILE_ATTRIBUTE_DIRECTORY) ~= 0
+end
+
+local function makeDirectory(path)
     local wide = toWide(path)
 
     if not wide then
@@ -185,61 +231,181 @@ local function createDirectory(path)
         return true
     end
 
-    return love.filesystem.getInfo(path) ~= nil
-        or os.rename(path, path) == true
+    return directoryExists(path)
 end
 
-local function makeDirectories(path)
-    path = normalizePath(path)
+local function readFile(path)
+    local wide = toWide(path)
 
-    local current = ""
-
-    if path:match("^%a:\\") then
-        current = path:sub(1, 3)
-        path = path:sub(4)
-    elseif path:match("^\\\\") then
-        local server, share, remainder =
-            path:match("^\\\\([^\\]+)\\([^\\]+)\\?(.*)$")
-
-        if not server then
-            return false
-        end
-
-        current = "\\\\" .. server .. "\\" .. share
-        path = remainder or ""
-    else
-        return false
+    if not wide then
+        return nil, "Invalid file path."
     end
 
-    for part in path:gmatch("[^\\]+") do
-        current = joinPath(current, part)
-        local wide = toWide(current)
+    local handle = kernel32.CreateFileW(
+        wide,
+        GENERIC_READ,
+        FILE_SHARE_READ,
+        nil,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        nil
+    )
 
-        if not kernel32.CreateDirectoryW(wide, nil) then
-            local attributes = love.filesystem.getInfo(current)
+    if handle == INVALID_HANDLE then
+        return nil, "Could not open file. Windows error: "
+            .. tostring(kernel32.GetLastError())
+    end
 
-            if not attributes and not os.rename(current, current) then
-                -- Existing Windows directories are accepted below.
-                local test = io.open(current, "r")
+    local sizeHigh = ffi.new("DWORD[1]")
+    local sizeLow = kernel32.GetFileSize(handle, sizeHigh)
 
-                if test then
-                    test:close()
-                end
-            end
-        end
+    if sizeLow == 0xFFFFFFFF and kernel32.GetLastError() ~= 0 then
+        kernel32.CloseHandle(handle)
+        return nil, "Could not determine file size."
+    end
+
+    local size = tonumber(sizeLow)
+        + tonumber(sizeHigh[0]) * 4294967296
+
+    if size > 64 * 1024 * 1024 then
+        kernel32.CloseHandle(handle)
+        return nil, "Project file is unexpectedly large."
+    end
+
+    local buffer = ffi.new("uint8_t[?]", math.max(size, 1))
+    local bytesRead = ffi.new("DWORD[1]")
+
+    local success = kernel32.ReadFile(
+        handle,
+        buffer,
+        size,
+        bytesRead,
+        nil
+    )
+
+    kernel32.CloseHandle(handle)
+
+    if not success then
+        return nil, "Could not read file."
+    end
+
+    return ffi.string(buffer, tonumber(bytesRead[0]))
+end
+
+local function writeFile(path, content)
+    local wide = toWide(path)
+
+    if not wide then
+        return false, "Invalid file path."
+    end
+
+    local handle = kernel32.CreateFileW(
+        wide,
+        GENERIC_WRITE,
+        0,
+        nil,
+        CREATE_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL,
+        nil
+    )
+
+    if handle == INVALID_HANDLE then
+        return false, "Could not create file. Windows error: "
+            .. tostring(kernel32.GetLastError())
+    end
+
+    local bytesWritten = ffi.new("DWORD[1]")
+    local success = kernel32.WriteFile(
+        handle,
+        content,
+        #content,
+        bytesWritten,
+        nil
+    )
+
+    kernel32.CloseHandle(handle)
+
+    if not success or tonumber(bytesWritten[0]) ~= #content then
+        return false, "Could not completely write the file."
     end
 
     return true
 end
 
+local function copyFile(source, destination)
+    local a = toWide(source)
+    local b = toWide(destination)
+
+    return a ~= nil and b ~= nil
+        and kernel32.CopyFileW(a, b, true) ~= 0
+end
+
+local function deleteFile(path)
+    local wide = toWide(path)
+    return wide ~= nil and kernel32.DeleteFileW(wide) ~= 0
+end
+
+local function moveFile(source, destination)
+    local a = toWide(source)
+    local b = toWide(destination)
+
+    return a ~= nil and b ~= nil
+        and kernel32.MoveFileW(a, b) ~= 0
+end
+
+local function listDirectory(path)
+    local results = {}
+    local search = toWide(joinPath(path, "*"))
+
+    if not search then
+        return results
+    end
+
+    local data = ffi.new("WIN32_FIND_DATAW")
+    local handle = kernel32.FindFirstFileW(search, data)
+
+    if handle == INVALID_HANDLE then
+        return results
+    end
+
+    while true do
+        local name = fromWide(data.cFileName)
+
+        if name ~= "." and name ~= ".." then
+            local attributes = tonumber(data.dwFileAttributes)
+
+            results[#results + 1] = {
+                name = name,
+                isDirectory = bit.band(
+                    attributes,
+                    FILE_ATTRIBUTE_DIRECTORY
+                ) ~= 0
+            }
+        end
+
+        if not kernel32.FindNextFileW(handle, data) then
+            break
+        end
+    end
+
+    kernel32.FindClose(handle)
+
+    return results
+end
+
+-- =========================================================
+-- WINDOWS FILE AND FOLDER DIALOGS
+-- =========================================================
+
 local function selectFolder(title)
     local info = ffi.new("BROWSEINFOW")
-    local display = ffi.new("wchar_t[1024]")
+    local display = ffi.new("WCHAR[1024]")
+    local titleWide = toWide(title or "Select Folder")
 
     info.hwndOwner = nil
     info.pidlRoot = nil
     info.pszDisplayName = display
-    info.lpszTitle = toWide(title or "Select Folder")
+    info.lpszTitle = titleWide
     info.ulFlags = 0x0001 + 0x0040
 
     local result = shell32.SHBrowseForFolderW(info)
@@ -248,7 +414,7 @@ local function selectFolder(title)
         return nil
     end
 
-    local path = ffi.new("wchar_t[32768]")
+    local path = ffi.new("WCHAR[32768]")
     local success = shell32.SHGetPathFromIDListW(result, path)
 
     ole32.CoTaskMemFree(result)
@@ -262,18 +428,16 @@ end
 
 local function selectFile(title, filter, initialDirectory)
     local filename = ffi.new("WCHAR[32768]")
-
     local filterWide = toWideMulti(filter)
-
-    if not filterWide then
-        return nil
-    end
-
     local titleWide = toWide(title)
 
     local initialWide = initialDirectory
         and toWide(initialDirectory)
         or nil
+
+    if not filterWide or not titleWide then
+        return nil
+    end
 
     local dialog = ffi.new("OPENFILENAMEW")
 
@@ -305,39 +469,9 @@ local function selectFile(title, filter, initialDirectory)
     return normalizePath(fromWide(filename))
 end
 
-local function copyFile(source, destination)
-    local sourceWide = toWide(source)
-    local destinationWide = toWide(destination)
-
-    if not sourceWide or not destinationWide then
-        return false
-    end
-
-    return kernel32.CopyFileW(
-        sourceWide,
-        destinationWide,
-        true
-    ) ~= 0
-end
-
-local function deleteFile(path)
-    local wide = toWide(path)
-    return wide and kernel32.DeleteFileW(wide) ~= 0
-end
-
-local function moveFile(source, destination)
-    local sourceWide = toWide(source)
-    local destinationWide = toWide(destination)
-
-    if not sourceWide or not destinationWide then
-        return false
-    end
-
-    return kernel32.MoveFileW(
-        sourceWide,
-        destinationWide
-    ) ~= 0
-end
+-- =========================================================
+-- APPLICATION STATE
+-- =========================================================
 
 local screen = "home"
 local project = nil
@@ -349,12 +483,11 @@ local titleFont
 
 local buttons = {}
 local fields = {}
-
 local activeField = nil
 local modal = nil
+
 local notification = ""
 local notificationTimer = 0
-
 local scroll = 0
 
 local assetCategory = "sprites"
@@ -362,6 +495,8 @@ local assets = {}
 local selectedAsset = nil
 local assetPreview = nil
 local soundPreview = nil
+
+local assetScroll = 0
 
 local colors = {
     background = {0.72, 0.72, 0.72},
@@ -397,14 +532,19 @@ local categories = {
     }
 }
 
-local function setColor(c)
-    love.graphics.setColor(c)
+local function notify(message)
+    notification = tostring(message or "")
+    notificationTimer = 4
 end
 
-local function drawText(text, x, y, f, color)
-    love.graphics.setFont(f or font)
+local function setColor(color)
+    love.graphics.setColor(color)
+end
+
+local function drawText(value, x, y, selectedFont, color)
+    love.graphics.setFont(selectedFont or font)
     setColor(color or colors.text)
-    love.graphics.print(tostring(text or ""), x, y)
+    love.graphics.print(tostring(value or ""), x, y)
 end
 
 local function drawPanel(x, y, w, h, color)
@@ -423,14 +563,16 @@ local function drawPanel(x, y, w, h, color)
     love.graphics.line(x + w, y, x + w, y + h)
 end
 
-local function drawButton(text, x, y, w, h, callback)
+local function drawButton(label, x, y, w, h, callback)
     drawPanel(x, y, w, h)
 
     love.graphics.setFont(font)
-    local tw = font:getWidth(text)
-    local th = font:getHeight()
 
-    drawText(text, x + (w - tw) / 2, y + (h - th) / 2)
+    drawText(
+        label,
+        x + (w - font:getWidth(label)) / 2,
+        y + (h - font:getHeight()) / 2
+    )
 
     buttons[#buttons + 1] = {
         x = x,
@@ -443,7 +585,6 @@ end
 
 local function drawField(label, key, x, y, w, h)
     drawText(label, x, y - 20, smallFont)
-
     drawPanel(x, y, w, h, colors.input)
 
     local value = fields[key] or ""
@@ -470,11 +611,6 @@ local function drawField(label, key, x, y, w, h)
     }
 end
 
-local function notify(message)
-    notification = message
-    notificationTimer = 3
-end
-
 local function sanitizeName(name)
     name = name:gsub("[^%w%-%_ ]", "")
     name = name:gsub("^%s+", ""):gsub("%s+$", "")
@@ -484,17 +620,24 @@ end
 
 local function encode(value)
     value = tostring(value or "")
+    local result = {}
 
-    return (value:gsub(".", function(c)
-        return string.format("%%%02X", string.byte(c))
-    end))
+    for i = 1, #value do
+        result[#result + 1] = string.format("%%%02X", value:byte(i))
+    end
+
+    return table.concat(result)
 end
 
 local function decode(value)
-    return (value:gsub("%%(%x%x)", function(hex)
+    return (tostring(value or ""):gsub("%%(%x%x)", function(hex)
         return string.char(tonumber(hex, 16))
     end))
 end
+
+-- =========================================================
+-- PROJECT FILE FORMAT
+-- =========================================================
 
 local function serializeProject(p)
     local lines = {
@@ -508,9 +651,7 @@ local function serializeProject(p)
         "grid_width=" .. tostring(p.gridWidth),
         "grid_height=" .. tostring(p.gridHeight),
         "cell_size=20",
-        "steps_per_second=" .. tostring(p.stepsPerSecond),
-        "resolution_width=" .. tostring(p.gridWidth * 20),
-        "resolution_height=" .. tostring(p.gridHeight * 20)
+        "steps_per_second=" .. tostring(p.stepsPerSecond)
     }
 
     return table.concat(lines, "\n") .. "\n"
@@ -542,11 +683,11 @@ local function parseProject(data)
     end
 
     local p = {
-        name = decode(values.name or ""),
-        author = decode(values.author or ""),
-        description = decode(values.description or ""),
+        name = decode(values.name),
+        author = decode(values.author),
+        description = decode(values.description),
         version = decode(values.version or "1.0.0"),
-        path = decode(values.project_path or ""),
+        path = decode(values.project_path),
         gridWidth = tonumber(values.grid_width) or 20,
         gridHeight = tonumber(values.grid_height) or 16,
         stepsPerSecond = tonumber(values.steps_per_second) or 10
@@ -567,10 +708,8 @@ local function parseProject(data)
     return p
 end
 
-local refreshAssets
-
-local function projectFile()
-    return joinPath(project.path, "project" .. PROJECT_EXTENSION)
+local function projectFile(path)
+    return joinPath(path, "project" .. PROJECT_EXTENSION)
 end
 
 local function assetDirectory(category)
@@ -580,137 +719,170 @@ local function assetDirectory(category)
     )
 end
 
-local function saveProject()
+local function saveProject(showNotification)
     if not project then
         return false
     end
 
-    local file = io.open(projectFile(), "wb")
+    local success, err = writeFile(
+        projectFile(project.path),
+        serializeProject(project)
+    )
 
-    if not file then
-        notify("Could not write project file.")
+    if not success then
+        notify(err)
         return false
     end
 
-    file:write(serializeProject(project))
-    file:close()
+    if showNotification ~= false then
+        notify("Project saved successfully.")
+    end
 
-    notify("Project saved successfully.")
     return true
 end
 
-local function rememberProject(path)
-    local file = love.filesystem.newFile("recent.txt")
+-- =========================================================
+-- RECENT PROJECTS
+-- =========================================================
 
+local function rememberProject(path)
     local existing = {}
 
-    if file:open("r") then
-        local data = file:read()
-        file:close()
+    local data = love.filesystem.read("recent.txt")
 
+    if data then
         for line in data:gmatch("[^\r\n]+") do
             existing[#existing + 1] = line
         end
     end
 
     local updated = {encode(path)}
+    local current = updated[1]
 
     for _, item in ipairs(existing) do
-        if item ~= updated[1] and #updated < 10 then
+        if item ~= current and #updated < 10 then
             updated[#updated + 1] = item
         end
     end
 
-    love.filesystem.write("recent.txt", table.concat(updated, "\n"))
+    love.filesystem.write(
+        "recent.txt",
+        table.concat(updated, "\n")
+    )
 end
 
 local function refreshProjects()
     projects = {}
 
-    local file = love.filesystem.newFile("recent.txt")
+    local data = love.filesystem.read("recent.txt")
 
-    if not file:open("r") then
+    if not data then
         return
     end
 
-    local data = file:read()
-    file:close()
-
     for line in data:gmatch("[^\r\n]+") do
-        local path = decode(line)
-        local projectFilePath = joinPath(path, "project" .. PROJECT_EXTENSION)
+        local path = normalizePath(decode(line))
+        local content = readFile(projectFile(path))
 
-        local handle = io.open(projectFilePath, "rb")
-
-        if handle then
-            local content = handle:read("*a")
-            handle:close()
-
+        if content then
             local p = parseProject(content)
 
             if p then
                 p.path = path
-
                 projects[#projects + 1] = p
             end
         end
     end
 end
 
-local function loadProjectFromFile(filePath)
-    local handle = io.open(filePath, "rb")
+-- =========================================================
+-- ASSETS
+-- =========================================================
 
-    if not handle then
-        notify("Could not open project file.")
+local function refreshAssets()
+    assets = {}
+    selectedAsset = nil
+    assetPreview = nil
+
+    if soundPreview then
+        soundPreview:stop()
+        soundPreview = nil
+    end
+
+    if not project then
+        return
+    end
+
+    local entries = listDirectory(assetDirectory(assetCategory))
+
+    for _, entry in ipairs(entries) do
+        if not entry.isDirectory then
+            assets[#assets + 1] = entry.name
+        end
+    end
+
+    table.sort(assets, function(a, b)
+        return a:lower() < b:lower()
+    end)
+
+    assetScroll = 0
+end
+
+local function loadProjectFromFile(path)
+    path = normalizePath(path)
+
+    local content, readError = readFile(path)
+
+    if not content then
+        notify(readError or "Could not read project.")
         return false
     end
 
-    local data = handle:read("*a")
-    handle:close()
-
-    local loaded, err = parseProject(data)
+    local loaded, parseError = parseProject(content)
 
     if not loaded then
-        notify(err)
+        notify(parseError)
         return false
     end
 
-    loaded.path = normalizePath(
-        filePath:match("^(.*)\\[^\\]+$") or ""
-    )
+    local parent = path:match("^(.*)\\[^\\]+$")
 
-    if loaded.path == "" then
-        notify("Invalid project directory.")
+    if not parent then
+        notify("Could not determine the project directory.")
         return false
     end
+
+    loaded.path = normalizePath(parent)
 
     project = loaded
-
     screen = "editor"
     modal = nil
     activeField = nil
 
     rememberProject(project.path)
-    refreshAssets()
 
     notify("Project opened successfully.")
     return true
 end
 
 local function loadProject()
-    local file = selectFile(
-        "Open Sao Visual Project",
+    local filter =
         "Sao Visual Projects\0*.svproj\0All Files\0*.*\0\0"
+
+    local path = selectFile(
+        "Open Sao Visual Project",
+        filter
     )
 
-    if file then
-        loadProjectFromFile(file)
+    if path then
+        loadProjectFromFile(path)
     end
 end
 
 local function createProject()
     local name = fields.name or ""
     local folder = sanitizeName(name)
+    local parent = normalizePath(fields.directory or "")
 
     if folder == "" then
         notify("Enter a valid project name.")
@@ -722,23 +894,15 @@ local function createProject()
         return
     end
 
-    local parent = fields.directory or ""
-
-    if parent == "" then
-        notify("Select a project directory.")
+    if parent == "" or not directoryExists(parent) then
+        notify("Select an existing project parent directory.")
         return
     end
 
     local path = joinPath(parent, folder)
 
-    local existing = io.open(
-        joinPath(path, "project" .. PROJECT_EXTENSION),
-        "rb"
-    )
-
-    if existing then
-        existing:close()
-        notify("A project already exists in this directory.")
+    if pathExists(path) then
+        notify("A folder with that project name already exists.")
         return
     end
 
@@ -754,17 +918,9 @@ local function createProject()
     }
 
     for _, directory in ipairs(directories) do
-        local wide = toWide(directory)
-
-        if not kernel32.CreateDirectoryW(wide, nil) then
-            local test = io.open(directory, "r")
-
-            if not test then
-                notify("Could not create project directory.")
-                return
-            end
-
-            test:close()
+        if not makeDirectory(directory) then
+            notify("Could not create directory: " .. directory)
+            return
         end
     end
 
@@ -774,14 +930,16 @@ local function createProject()
         path = path,
         author = fields.author or "",
         description = fields.description or "",
-        version = fields.version ~= "" and fields.version or "1.0.0",
+        version = (fields.version or "") ~= ""
+            and fields.version or "1.0.0",
         gridWidth = 20,
         gridHeight = 16,
         stepsPerSecond = 10
     }
 
-    if not saveProject() then
+    if not saveProject(false) then
         project = nil
+        notify("Could not save the new project.")
         return
     end
 
@@ -791,77 +949,8 @@ local function createProject()
 
     rememberProject(path)
     refreshProjects()
-    refreshAssets()
 
-    notify("New project created.")
-end
-
-local function openNewProject()
-    fields = {
-        name = "",
-        author = "",
-        description = "",
-        version = "1.0.0",
-        directory = ""
-    }
-
-    activeField = "name"
-    modal = "new"
-end
-
-local function openProjectBrowser()
-    refreshProjects()
-    scroll = 0
-    modal = "open"
-end
-
-refreshAssets = function()
-    assets = {}
-
-    selectedAsset = nil
-    assetPreview = nil
-    soundPreview = nil
-
-    if not project then
-        return
-    end
-
-    local directory = assetDirectory(assetCategory)
-    local searchPath = toWide(joinPath(directory, "*"))
-
-    if not searchPath then
-        notify("Invalid asset directory.")
-        return
-    end
-
-    local data = ffi.new("WIN32_FIND_DATAW")
-    local handle = kernel32.FindFirstFileW(searchPath, data)
-
-    if handle == ffi.cast("HANDLE", -1) then
-        return
-    end
-
-    while true do
-        local filename = fromWide(data.cFileName)
-
-        if filename ~= "." and filename ~= ".." then
-            local attributes = tonumber(data.dwFileAttributes)
-
-            if attributes % 32 < 16 then
-                assets[#assets + 1] = filename
-            end
-        end
-
-        if not kernel32.FindNextFileW(handle, data) then
-            break
-        end
-    end
-
-    kernel32.FindClose(handle)
-
-    table.sort(assets, function(a, b)
-        return a:lower() < b:lower()
-    end)
+    notify("New project created successfully.")
 end
 
 local function importAsset()
@@ -871,60 +960,47 @@ local function importAsset()
 
     local category = categories[assetCategory]
 
-    local file = selectFile(
+    local path = selectFile(
         "Import " .. category.label,
         category.filter,
         project.path
     )
 
-    if not file then
+    if not path then
         return
     end
 
-    local filename = file:match("([^\\]+)$")
+    local filename = path:match("([^\\]+)$")
 
     if not filename then
-        notify("Invalid file name.")
+        notify("Invalid asset filename.")
         return
     end
 
     local extension = filename:match("%.([^%.]+)$")
 
     if not extension then
-        notify("Unsupported file.")
+        notify("Unsupported asset format.")
         return
     end
 
     extension = extension:lower()
 
-    local allowed = {
-        png = true,
-        bmp = true,
-        gif = true,
-        wav = true,
-        mp3 = true,
-        ogg = true
-    }
-
-    if not allowed[extension] then
-        notify("Unsupported asset format.")
-        return
-    end
+    local valid = false
 
     if assetCategory == "sounds" then
-        if extension ~= "wav"
-        and extension ~= "mp3"
-        and extension ~= "ogg" then
-            notify("Sounds must be WAV, MP3, or OGG.")
-            return
-        end
+        valid = extension == "wav"
+            or extension == "mp3"
+            or extension == "ogg"
     else
-        if extension ~= "png"
-        and extension ~= "bmp"
-        and extension ~= "gif" then
-            notify("Images must be PNG, BMP, or GIF.")
-            return
-        end
+        valid = extension == "png"
+            or extension == "bmp"
+            or extension == "gif"
+    end
+
+    if not valid then
+        notify("This file type is not supported in this category.")
+        return
     end
 
     local destination = joinPath(
@@ -932,8 +1008,14 @@ local function importAsset()
         filename
     )
 
-    if not copyFile(file, destination) then
-        notify("Could not import asset.")
+    if pathExists(destination) then
+        notify("An asset with that filename already exists.")
+        return
+    end
+
+    if not copyFile(path, destination) then
+        notify("Could not import asset. Windows error: "
+            .. tostring(kernel32.GetLastError()))
         return
     end
 
@@ -944,22 +1026,43 @@ end
 local function selectAsset(filename)
     selectedAsset = filename
     assetPreview = nil
-    soundPreview = nil
 
-    local path = joinPath(
-        assetDirectory(assetCategory),
-        filename
-    )
+    if soundPreview then
+        soundPreview:stop()
+        soundPreview = nil
+    end
+
+    local path = joinPath(assetDirectory(assetCategory), filename)
 
     if assetCategory == "sounds" then
-        local success, source = pcall(
+        local data, err = readFile(path)
+
+        if not data then
+            notify(err)
+            return
+        end
+
+        local success, fileData = pcall(
+            love.filesystem.newFileData,
+            data,
+            filename
+        )
+
+        if not success then
+            notify("Could not prepare audio file.")
+            return
+        end
+
+        local loaded, source = pcall(
             love.audio.newSource,
-            path,
+            fileData,
             "static"
         )
 
-        if success then
+        if loaded then
             soundPreview = source
+        else
+            notify("Could not decode audio file.")
         end
 
         return
@@ -972,18 +1075,39 @@ local function selectAsset(filename)
         return
     end
 
-    local success, image = pcall(
-        love.graphics.newImage,
-        path
+    local data, err = readFile(path)
+
+    if not data then
+        notify(err)
+        return
+    end
+
+    local success, fileData = pcall(
+        love.filesystem.newFileData,
+        data,
+        filename
     )
 
-    if success then
+    if not success then
+        notify("Could not read image data.")
+        return
+    end
+
+    local loaded, image = pcall(
+        love.graphics.newImage,
+        fileData
+    )
+
+    if loaded then
         assetPreview = image
+    else
+        notify("Could not decode image.")
     end
 end
 
 local function renameAsset()
     if not selectedAsset then
+        notify("Select an asset first.")
         return
     end
 
@@ -993,12 +1117,10 @@ local function renameAsset()
 end
 
 local function confirmRename()
-    local newName = fields.rename or ""
-
-    newName = newName:gsub("[/\\:*?\"<>|]", "")
+    local newName = (fields.rename or ""):gsub("[/\\:*?\"<>|]", "")
 
     if newName == "" then
-        notify("Enter a valid asset name.")
+        notify("Enter a valid filename.")
         return
     end
 
@@ -1007,15 +1129,13 @@ local function confirmRename()
         newName = newName .. (extension or "")
     end
 
-    local oldPath = joinPath(
-        assetDirectory(assetCategory),
-        selectedAsset
-    )
+    local oldPath = joinPath(assetDirectory(assetCategory), selectedAsset)
+    local newPath = joinPath(assetDirectory(assetCategory), newName)
 
-    local newPath = joinPath(
-        assetDirectory(assetCategory),
-        newName
-    )
+    if pathExists(newPath) then
+        notify("An asset with that name already exists.")
+        return
+    end
 
     if not moveFile(oldPath, newPath) then
         notify("Could not rename asset.")
@@ -1026,18 +1146,16 @@ local function confirmRename()
     activeField = nil
 
     refreshAssets()
-    notify("Asset renamed.")
+    notify("Asset renamed successfully.")
 end
 
 local function deleteAsset()
     if not selectedAsset then
+        notify("Select an asset first.")
         return
     end
 
-    local path = joinPath(
-        assetDirectory(assetCategory),
-        selectedAsset
-    )
+    local path = joinPath(assetDirectory(assetCategory), selectedAsset)
 
     if not deleteFile(path) then
         notify("Could not delete asset.")
@@ -1045,22 +1163,20 @@ local function deleteAsset()
     end
 
     refreshAssets()
-    notify("Asset deleted.")
+    notify("Asset deleted successfully.")
 end
+
+-- =========================================================
+-- SCREENS
+-- =========================================================
 
 local function drawMenuBar()
     drawPanel(0, 0, love.graphics.getWidth(), 27)
 
-    local menus = {
-        {"File", 10},
-        {"Edit", 65},
-        {"View", 120},
-        {"Help", 180}
-    }
-
-    for _, item in ipairs(menus) do
-        drawText(item[1], item[2], 6, font)
-    end
+    drawText("File", 10, 6)
+    drawText("Edit", 65, 6)
+    drawText("View", 120, 6)
+    drawText("Help", 180, 6)
 end
 
 local function drawHome()
@@ -1068,24 +1184,31 @@ local function drawHome()
     local h = love.graphics.getHeight()
 
     drawMenuBar()
-
     drawPanel(0, 27, w, 42)
 
-    drawButton("New Project", 10, 33, 110, 30, openNewProject)
+    drawButton("New Project", 10, 33, 110, 30, function()
+        fields = {
+            name = "",
+            author = "",
+            description = "",
+            version = "1.0.0",
+            directory = ""
+        }
+
+        activeField = "name"
+        modal = "new"
+    end)
+
     drawButton("Open Project", 128, 33, 110, 30, loadProject)
 
     drawText("Welcome to Sao Visual", 35, 115, titleFont, colors.blue)
-    drawText("Visual game development powered by Lua.", 35, 155, font)
+    drawText("Visual game development powered by Lua.", 35, 155)
 
     drawPanel(35, 205, w - 70, h - 245)
-
     drawText("Recent Projects", 50, 220, titleFont)
 
     if #projects == 0 then
-        drawText(
-            "No projects found. Create your first project to get started.",
-            55, 270, font
-        )
+        drawText("No recent projects. Create a project to get started.", 55, 270)
     else
         for i, p in ipairs(projects) do
             local y = 265 + (i - 1) * 45
@@ -1094,15 +1217,13 @@ local function drawHome()
                 break
             end
 
-            drawPanel(50, y, w - 100, 38, colors.panel)
+            drawPanel(50, y, w - 100, 38)
 
-            drawText(p.name, 62, y + 4, font)
+            drawText(p.name, 62, y + 4)
             drawText("Version " .. p.version, 62, y + 20, smallFont)
 
             drawButton("Open", w - 145, y + 4, 75, 29, function()
-                loadProjectFromFile(
-                    joinPath(p.path, "project" .. PROJECT_EXTENSION)
-                )
+                loadProjectFromFile(projectFile(p.path))
             end)
         end
     end
@@ -1113,20 +1234,22 @@ local function drawEditor()
     local h = love.graphics.getHeight()
 
     drawMenuBar()
-
     drawPanel(0, 27, w, 42)
 
-    drawButton("Save", 10, 33, 75, 30, saveProject)
+    drawButton("Save", 10, 33, 75, 30, function()
+        saveProject()
+    end)
 
     drawButton("Assets", 92, 33, 85, 30, function()
-        screen = "assets"
+        assetCategory = "sprites"
         refreshAssets()
+        screen = "assets"
     end)
 
     drawButton("Projects", 184, 33, 90, 30, function()
-        screen = "home"
         project = nil
         refreshProjects()
+        screen = "home"
     end)
 
     if not project then
@@ -1136,33 +1259,31 @@ local function drawEditor()
     drawPanel(10, 85, w - 20, 90)
 
     drawText(project.name, 25, 95, titleFont, colors.blue)
-    drawText("Author: " .. project.author, 25, 125, font)
-    drawText("Version: " .. project.version, 25, 147, font)
+    drawText("Author: " .. project.author, 25, 125)
+    drawText("Version: " .. project.version, 25, 147)
 
     drawPanel(10, 190, w - 20, h - 250)
 
     drawText("Project Properties", 25, 205, titleFont)
-
-    drawText("Project Directory", 30, 245, font)
+    drawText("Project Directory", 30, 245)
     drawText(project.path, 30, 270, smallFont)
 
-    drawText("Game Resolution", 30, 305, font)
-
+    drawText("Game Resolution", 30, 305)
     drawText(
         project.gridWidth .. " × " .. project.gridHeight
         .. " cells (" .. project.gridWidth * 20
         .. " × " .. project.gridHeight * 20 .. " pixels)",
-        30, 330, font
+        30, 330
     )
 
-    drawText("Grid cell size: 20 × 20 pixels", 30, 360, font)
+    drawText("Grid cell size: 20 × 20 pixels", 30, 360)
 
     drawText(
         "Game steps per second: " .. project.stepsPerSecond,
-        30, 390, font
+        30, 390
     )
 
-    drawText("Game Description", 30, 425, font)
+    drawText("Game Description", 30, 425)
     drawText(project.description, 30, 450, smallFont)
 
     drawText("Sao Visual v" .. APP_VERSION, 15, h - 35, smallFont)
@@ -1180,9 +1301,7 @@ local function drawAssets()
     end)
 
     drawButton("Import", 92, 33, 85, 30, importAsset)
-
     drawButton("Rename", 184, 33, 85, 30, renameAsset)
-
     drawButton("Delete", 276, 33, 85, 30, deleteAsset)
 
     drawPanel(10, 85, 175, h - 105)
@@ -1197,13 +1316,12 @@ local function drawAssets()
     for i, item in ipairs(categoryNames) do
         local y = 140 + (i - 1) * 45
 
-        if assetCategory == item[1] then
-            drawPanel(20, y, 155, 35, colors.selected)
-        else
-            drawPanel(20, y, 155, 35)
-        end
+        drawPanel(
+            20, y, 155, 35,
+            assetCategory == item[1] and colors.selected or colors.panel
+        )
 
-        drawText(item[2], 32, y + 9, font)
+        drawText(item[2], 32, y + 9)
 
         buttons[#buttons + 1] = {
             x = 20,
@@ -1220,39 +1338,53 @@ local function drawAssets()
     drawPanel(195, 85, 280, h - 105)
     drawText(categories[assetCategory].label, 208, 98, titleFont)
 
-    local visible = math.floor((h - 165) / 35)
+    local visible = math.max(1, math.floor((h - 165) / 35))
 
-    for i = 1, math.min(#assets, visible) do
-        local filename = assets[i]
-        local y = 135 + (i - 1) * 35
+    for i = 1, visible do
+        local index = i + assetScroll
+        local filename = assets[index]
 
-        if selectedAsset == filename then
-            drawPanel(205, y, 260, 30, colors.selected)
-        else
-            drawPanel(205, y, 260, 30)
+        if filename then
+            local y = 135 + (i - 1) * 35
+
+            drawPanel(
+                205, y, 260, 30,
+                selectedAsset == filename and colors.selected or colors.panel
+            )
+
+            drawText(filename, 215, y + 7, smallFont)
+
+            buttons[#buttons + 1] = {
+                x = 205,
+                y = y,
+                w = 260,
+                h = 30,
+                callback = function()
+                    selectAsset(filename)
+                end
+            }
         end
-
-        drawText(filename, 215, y + 7, smallFont)
-
-        buttons[#buttons + 1] = {
-            x = 205,
-            y = y,
-            w = 260,
-            h = 30,
-            callback = function()
-                selectAsset(filename)
-            end
-        }
     end
+
+    drawButton("Up", 205, h - 58, 70, 25, function()
+        assetScroll = math.max(0, assetScroll - 1)
+    end)
+
+    drawButton("Down", 285, h - 58, 80, 25, function()
+        assetScroll = math.min(
+            math.max(0, #assets - visible),
+            assetScroll + 1
+        )
+    end)
 
     drawPanel(485, 85, w - 495, h - 105)
     drawText("Asset Preview", 500, 98, titleFont)
 
     if selectedAsset then
-        drawText(selectedAsset, 500, 135, font)
+        drawText(selectedAsset, 500, 135)
 
         if assetCategory == "sounds" then
-            drawText("Audio file", 500, 175, font)
+            drawText("Audio file", 500, 175)
 
             if soundPreview then
                 drawButton("Play", 500, 210, 80, 30, function()
@@ -1264,36 +1396,28 @@ local function drawAssets()
                     soundPreview:stop()
                 end)
             else
-                drawText("This audio file could not be loaded.", 500, 210, smallFont)
+                drawText("Audio preview unavailable.", 500, 210, smallFont)
             end
 
         elseif assetPreview then
-            local imageWidth = assetPreview:getWidth()
-            local imageHeight = assetPreview:getHeight()
+            local iw = assetPreview:getWidth()
+            local ih = assetPreview:getHeight()
 
-            drawText(
-                imageWidth .. " × " .. imageHeight .. " pixels",
-                500, 165, smallFont
-            )
+            drawText(iw .. " × " .. ih .. " pixels", 500, 165, smallFont)
 
-            local maxWidth = w - 535
-            local maxHeight = h - 250
+            local maxWidth = math.max(1, w - 535)
+            local maxHeight = math.max(1, h - 250)
 
-            local scale = math.min(
-                maxWidth / imageWidth,
-                maxHeight / imageHeight,
-                1
-            )
-
-            local drawWidth = imageWidth * scale
-            local drawHeight = imageHeight * scale
+            local scale = math.min(maxWidth / iw, maxHeight / ih, 1)
+            local dw = iw * scale
+            local dh = ih * scale
 
             setColor(colors.white)
 
             love.graphics.draw(
                 assetPreview,
-                500 + (maxWidth - drawWidth) / 2,
-                205 + (maxHeight - drawHeight) / 2,
+                500 + (maxWidth - dw) / 2,
+                205 + (maxHeight - dh) / 2,
                 0,
                 scale,
                 scale
@@ -1304,19 +1428,20 @@ local function drawAssets()
             extension = extension and extension:lower() or ""
 
             if extension == "gif" then
-                drawText("GIF imported successfully.", 500, 175, font)
-                drawText(
-                    "GIF preview is not supported by the current LÖVE image loader.",
-                    500, 200, smallFont
-                )
+                drawText("GIF imported successfully.", 500, 175)
+                drawText("Animated GIF preview is not available.", 500, 200, smallFont)
             else
-                drawText("Unable to preview this image.", 500, 175, font)
+                drawText("Unable to preview this image.", 500, 175)
             end
         end
     else
-        drawText("Select an asset to preview it.", 500, 145, font)
+        drawText("Select an asset to preview it.", 500, 145)
     end
 end
+
+-- =========================================================
+-- DIALOGS
+-- =========================================================
 
 local function drawNewProjectModal()
     local w = love.graphics.getWidth()
@@ -1327,7 +1452,6 @@ local function drawNewProjectModal()
     local y = (h - mh) / 2
 
     drawPanel(x, y, mw, mh)
-
     drawPanel(x, y, mw, 35, colors.blue)
     drawText("Create New Project", x + 12, y + 8, font, colors.white)
 
@@ -1341,21 +1465,13 @@ local function drawNewProjectModal()
     drawPanel(x + 25, y + 325, 330, 30, colors.input)
     drawText(fields.directory or "", x + 31, y + 333, smallFont)
 
-    buttons[#buttons + 1] = {
-        x = x + 25,
-        y = y + 325,
-        w = 330,
-        h = 30,
-        callback = function()
-            activeField = nil
-        end
-    }
-
     drawButton("Browse", x + 365, y + 325, 110, 30, function()
-        local folder = selectFolder("Choose Project Parent Directory")
+        activeField = nil
 
-        if folder then
-            fields.directory = folder
+        local selected = selectFolder("Choose Project Parent Directory")
+
+        if selected then
+            fields.directory = selected
         end
     end)
 
@@ -1376,30 +1492,25 @@ local function drawOpenProjectModal()
     local y = (h - mh) / 2
 
     drawPanel(x, y, mw, mh)
-
     drawPanel(x, y, mw, 35, colors.blue)
     drawText("Recent Projects", x + 12, y + 8, font, colors.white)
 
-    drawText("Select a recent project or browse for one:", x + 20, y + 50, font)
+    drawText("Select a recent project or browse for one:", x + 20, y + 50)
 
     local visible = 6
 
     for i = 1, visible do
-        local index = i + scroll
-        local p = projects[index]
+        local p = projects[i + scroll]
 
         if p then
             local py = y + 85 + (i - 1) * 42
 
             drawPanel(x + 20, py, mw - 40, 36)
-
-            drawText(p.name, x + 30, py + 3, font)
+            drawText(p.name, x + 30, py + 3)
             drawText(p.path, x + 30, py + 20, smallFont)
 
             drawButton("Open", x + mw - 105, py + 4, 70, 28, function()
-                loadProjectFromFile(
-                    joinPath(p.path, "project" .. PROJECT_EXTENSION)
-                )
+                loadProjectFromFile(projectFile(p.path))
             end)
         end
     end
@@ -1429,7 +1540,6 @@ local function drawRenameModal()
 
     drawPanel(x, y, mw, mh)
     drawPanel(x, y, mw, 35, colors.blue)
-
     drawText("Rename Asset", x + 12, y + 8, font, colors.white)
 
     drawField("New Asset Name", "rename", x + 20, y + 75, 390, 30)
@@ -1449,12 +1559,15 @@ local function drawNotification()
 
     local w = love.graphics.getWidth()
     local h = love.graphics.getHeight()
-
-    local width = font:getWidth(notification) + 30
+    local width = math.min(font:getWidth(notification) + 30, w - 30)
 
     drawPanel(w - width - 15, h - 55, width, 35)
     drawText(notification, w - width, h - 47, font)
 end
+
+-- =========================================================
+-- LOVE CALLBACKS
+-- =========================================================
 
 function love.load()
     love.graphics.setDefaultFilter("nearest", "nearest")
@@ -1470,7 +1583,7 @@ end
 
 function love.update(dt)
     if notificationTimer > 0 then
-        notificationTimer = notificationTimer - dt
+        notificationTimer = math.max(0, notificationTimer - dt)
     end
 end
 
@@ -1532,6 +1645,26 @@ function love.textinput(text)
     fields[activeField] = (fields[activeField] or "") .. text
 end
 
+local function removeLastUTF8Character(value)
+    if #value == 0 then
+        return value
+    end
+
+    local position = #value
+
+    while position > 1 do
+        local byte = value:byte(position)
+
+        if byte < 128 or byte >= 192 then
+            break
+        end
+
+        position = position - 1
+    end
+
+    return value:sub(1, position - 1)
+end
+
 function love.keypressed(key)
     if key == "escape" then
         if modal then
@@ -1546,38 +1679,9 @@ function love.keypressed(key)
 
     if activeField then
         if key == "backspace" then
-            local value = fields[activeField] or ""
-
-            if #value > 0 then
-                local byteoffset = #value
-
-                while byteoffset > 1 do
-                    local byte = value:byte(byteoffset)
-
-                    if byte < 128 or byte >= 192 then
-                        break
-                    end
-
-                    byteoffset = byteoffset - 1
-                end
-
-                fields[activeField] = value:sub(1, byteoffset - 1)
-            end
-
-        elseif key == "tab" then
-            local order = {
-                "name",
-                "author",
-                "description",
-                "version"
-            }
-
-            for i, name in ipairs(order) do
-                if name == activeField then
-                    activeField = order[i % #order + 1]
-                    break
-                end
-            end
+            fields[activeField] = removeLastUTF8Character(
+                fields[activeField] or ""
+            )
 
         elseif key == "return" then
             if modal == "new" then
@@ -1592,19 +1696,28 @@ function love.keypressed(key)
 
     if key == "s" and love.keyboard.isDown("lctrl", "rctrl") then
         saveProject()
-    end
+    elseif key == "n" and love.keyboard.isDown("lctrl", "rctrl") then
+        fields = {
+            name = "",
+            author = "",
+            description = "",
+            version = "1.0.0",
+            directory = ""
+        }
 
-    if key == "n" and love.keyboard.isDown("lctrl", "rctrl") then
-        openNewProject()
-    end
-
-    if key == "o" and love.keyboard.isDown("lctrl", "rctrl") then
+        activeField = "name"
+        modal = "new"
+    elseif key == "o" and love.keyboard.isDown("lctrl", "rctrl") then
         loadProject()
     end
 end
 
 function love.quit()
+    if soundPreview then
+        soundPreview:stop()
+    end
+
     if project then
-        saveProject()
+        saveProject(false)
     end
 end
