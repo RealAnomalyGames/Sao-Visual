@@ -51,11 +51,6 @@ QString SceneCanvas::selectedInstanceId() const
     return selectedId;
 }
 
-ProjectScene* SceneCanvas::findScene()
-{
-    return project ? project->findScene(sceneId) : nullptr;
-}
-
 QRect SceneCanvas::canvasRect() const
 {
     if (!project)
