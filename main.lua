@@ -16,7 +16,7 @@ typedef void* LPVOID;
 typedef const wchar_t* LPCWSTR;
 typedef wchar_t* LPWSTR;
 typedef long LONG;
-typedef LONG LPARAM;
+typedef long long LPARAM;
 typedef unsigned int UINT;
 
 typedef struct {
@@ -96,6 +96,25 @@ local function toWide(value)
     kernel32.MultiByteToWideChar(
         CP_UTF8, 0, value, -1, buffer, size
     )
+
+    return buffer
+end
+
+local function toWideMulti(value)
+    local length = #value
+
+    local needed = kernel32.MultiByteToWideChar(
+        65001, 0, value, length, nil, 0
+    )
+
+    local buffer = ffi.new("WCHAR[?]", needed + 2)
+
+    kernel32.MultiByteToWideChar(
+        65001, 0, value, length, buffer, needed
+    )
+
+    buffer[needed] = 0
+    buffer[needed + 1] = 0
 
     return buffer
 end
@@ -218,6 +237,13 @@ end
 
 local function selectFile(title, filter, initialDirectory)
     local filename = ffi.new("wchar_t[32768]")
+
+    local filter = toWideMulti(
+        "Sao Visual Project (*.svproj)\0*.svproj\0"
+        .. "All Files (*.*)\0*.*\0"
+    )
+
+ofn.lpstrFilter = filter
 
     local filterWide = toWide(filter)
     local titleWide = toWide(title)
