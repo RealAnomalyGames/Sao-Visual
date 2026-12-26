@@ -1,0 +1,22 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="assets/blocks/on_create.png">assets/blocks/on_create.png</file>
+        <file alias="assets/blocks/on_step.png">assets/blocks/on_step.png</file>
+        <file alias="assets/blocks/on_destroy.png">assets/blocks/on_destroy.png</file>
+        <file alias="assets/blocks/on_mouse.png">assets/blocks/on_mouse.png</file>
+        <file alias="assets/blocks/on_keyboard.png">assets/blocks/on_keyboard.png</file>
+        <file alias="assets/blocks/on_collision.png">assets/blocks/on_collision.png</file>
+        <file alias="assets/blocks/set_movement.png">assets/blocks/set_movement.png</file>
+        <file alias="assets/blocks/set_horizontal_movement.png">assets/blocks/set_horizontal_movement.png</file>
+        <file alias="assets/blocks/set_vertical_movement.png">assets/blocks/set_vertical_movement.png</file>
+        <file alias="assets/blocks/set_position.png">assets/blocks/set_position.png</file>
+        <file alias="assets/blocks/set_random_position.png">assets/blocks/set_random_position.png</file>
+        <file alias="assets/blocks/play_sound.png">assets/blocks/play_sound.png</file>
+        <file alias="assets/blocks/create_sprite.png">assets/blocks/create_sprite.png</file>
+        <file alias="assets/blocks/destroy_sprite.png">assets/blocks/destroy_sprite.png</file>
+        <file alias="assets/blocks/display_message.png">assets/blocks/display_message.png</file>
+        <file alias="assets/blocks/sleep.png">assets/blocks/sleep.png</file>
+        <file alias="assets/blocks/change_scene.png">assets/blocks/change_scene.png</file>
+        <file alias="assets/blocks/stop_game.png">assets/blocks/stop_game.png</file>
+    </qresource>
+</RCC>
