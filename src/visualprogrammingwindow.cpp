@@ -33,16 +33,12 @@
 
 class BlockPalette : public QListWidget
 {
+    Q_OBJECT
+
 public:
     explicit BlockPalette(QWidget* parent = nullptr)
         : QListWidget(parent)
     {
-        setViewMode(QListView::IconMode);
-        setIconSize(QSize(32, 32));
-        setGridSize(QSize(76, 72));
-        setMovement(QListView::Static);
-        setResizeMode(QListView::Adjust);
-        setSpacing(3);
         setDragEnabled(true);
         setSelectionMode(QAbstractItemView::SingleSelection);
     }
@@ -53,7 +49,7 @@ protected:
     ) const override
     {
         QMimeData* mime = new QMimeData;
-    
+
         if (!items.isEmpty())
         {
             mime->setText(
@@ -63,6 +59,7 @@ protected:
 
         return mime;
     }
+};
 
 class RackBlockList : public QListWidget
 {
