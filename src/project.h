@@ -1,3 +1,4 @@
+
 #pragma once
 
 #include <QString>
@@ -11,28 +12,6 @@ struct ProjectAsset
     QString type;
     QString path;
     QString format;
-};
-
-struct VisualBlock
-{
-    QString id;
-    QString type;
-    QJsonObject parameters;
-};
-
-struct SpriteEventRack
-{
-    QString eventType;
-    QString triggerTarget;
-    QList<VisualBlock> blocks;
-};
-
-struct SpriteDefinition
-{
-    QString id;
-    QString name;
-    QString imageAssetId;
-    QList<SpriteEventRack> eventRacks;
 };
 
 struct SceneSpriteInstance
@@ -50,6 +29,31 @@ struct ProjectScene
     QList<SceneSpriteInstance> sprites;
 };
 
+struct SpriteDefinition
+{
+    QString id;
+    QString name;
+    QString imageAssetId;
+    QList<QString> eventRackIds;
+};
+
+struct VisualBlock
+{
+    QString id;
+    QString type;
+    QJsonObject parameters;
+};
+
+struct SpriteEventRack
+{
+    QString id;
+    QString name;
+    QString eventType;
+    QString triggerTarget;
+    QList<QString> assignedSpriteIds;
+    QList<VisualBlock> blocks;
+};
+
 class Project
 {
 public:
@@ -64,8 +68,9 @@ public:
     int stepsPerSecond = 10;
 
     QList<ProjectAsset> assets;
-    QList<SpriteDefinition> sprites;
     QList<ProjectScene> scenes;
+    QList<SpriteDefinition> sprites;
+    QList<SpriteEventRack> eventRacks;
 
     Project();
 
@@ -90,48 +95,48 @@ public:
         QString& error
     );
 
-    SpriteDefinition* createSprite(const QString& name);
-    bool removeSprite(const QString& spriteId);
+    ProjectScene* findScene(const QString& sceneId);
+    const ProjectAsset* findAsset(const QString& assetId) const;
 
     SpriteDefinition* findSprite(const QString& spriteId);
-    const SpriteDefinition* findSprite(
-        const QString& spriteId
-    ) const;
+    const SpriteDefinition* findSprite(const QString& spriteId) const;
 
-    SpriteEventRack* findEventRack(
-        const QString& spriteId,
+    SpriteEventRack* findEventRack(const QString& rackId);
+    const SpriteEventRack* findEventRack(const QString& rackId) const;
+
+    SpriteEventRack* createEventRack(
+        const QString& name,
         const QString& eventType
     );
 
-    VisualBlock* findBlock(
-        const QString& spriteId,
-        const QString& eventType,
-        const QString& blockId
+    bool assignRackToSprite(
+        const QString& rackId,
+        const QString& spriteId
     );
 
+    bool unassignRackFromSprite(
+        const QString& rackId,
+        const QString& spriteId
+    );
+
+    bool removeEventRack(const QString& rackId);
+
+    SpriteDefinition* createSprite(const QString& name);
+    bool removeSprite(const QString& spriteId);
+
     bool addBlock(
-        const QString& spriteId,
-        const QString& eventType,
-        const QString& blockType,
-        const QJsonObject& parameters = QJsonObject()
+        const QString& rackId,
+        const QString& blockType
     );
 
     bool removeBlock(
-        const QString& spriteId,
-        const QString& eventType,
+        const QString& rackId,
         const QString& blockId
     );
 
     bool moveBlock(
-        const QString& spriteId,
-        const QString& eventType,
+        const QString& rackId,
         const QString& blockId,
         int direction
     );
-
-    ProjectScene* findScene(const QString& sceneId);
-
-    const ProjectAsset* findAsset(
-        const QString& assetId
-    ) const;
 };
