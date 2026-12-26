@@ -15,6 +15,9 @@ typedef void* HINSTANCE;
 typedef void* LPVOID;
 typedef const wchar_t* LPCWSTR;
 typedef wchar_t* LPWSTR;
+typedef long LONG;
+typedef LONG LPARAM;
+typedef unsigned int UINT;
 
 typedef struct {
     DWORD lStructSize;
