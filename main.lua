@@ -515,6 +515,12 @@ local soundPreview = nil
 local assetEnumeration = nil
 local propertyResolutionMode = "basic"
 
+local selectedObjectIndex = nil
+local canvasView = nil
+local draggingObject = nil
+local spriteAssignmentMode = false
+local spriteCache = {}
+
 local assetScroll = 0
 
 local colors = {
@@ -654,22 +660,83 @@ local function decode(value)
     end))
 end
 
+
 -- =========================================================
 -- PROJECT FILE FORMAT
 -- =========================================================
 
+local function createScene(name)
+    return {
+        name = name or "Scene 1",
+        background = "",
+        objects = {}
+    }
+end
+
+local function createObject(name, x, y)
+    return {
+        name = name or "Object",
+        x = x or 0,
+        y = y or 0,
+        sprite = "",
+        racks = {
+            {}, {}, {}, {}, {}, {}, {}
+        }
+    }
+end
+
+local function getActiveScene()
+    if not project then
+        return nil
+    end
+
+    project.scenes = project.scenes or {createScene()}
+    project.activeSceneIndex = math.floor(
+        tonumber(project.activeSceneIndex) or 1
+    )
+
+    if project.activeSceneIndex < 1
+        or project.activeSceneIndex > #project.scenes then
+        project.activeSceneIndex = 1
+    end
+
+    if #project.scenes == 0 then
+        project.scenes[1] = createScene()
+        project.activeSceneIndex = 1
+    end
+
+    local scene = project.scenes[project.activeSceneIndex]
+
+    scene.objects = scene.objects or {}
+    scene.name = scene.name or "Scene"
+    scene.background = scene.background or ""
+
+    return scene
+end
+
 local function serializeProject(p)
     local cellSize = p.cellSize or 20
+    local gridWidth = p.gridWidth or 20
+    local gridHeight = p.gridHeight or 16
 
-    local pixelWidth = p.pixelWidth
-        or (p.gridWidth * cellSize)
+    local pixelWidth = p.pixelWidth or gridWidth * cellSize
+    local pixelHeight = p.pixelHeight or gridHeight * cellSize
 
-    local pixelHeight = p.pixelHeight
-        or (p.gridHeight * cellSize)
+    local scenes = p.scenes or {}
+
+    if #scenes == 0 then
+        scenes = {createScene()}
+    end
+
+    local activeIndex = math.floor(
+        tonumber(p.activeSceneIndex) or 1
+    )
+
+    activeIndex = math.max(1, math.min(activeIndex, #scenes))
 
     local lines = {
         "SAO_VISUAL_PROJECT",
-        "format_version=2",
+        "format_version=3",
         "name=" .. encode(p.name),
         "title=" .. encode(p.title or p.name),
         "author=" .. encode(p.author),
@@ -677,13 +744,40 @@ local function serializeProject(p)
         "version=" .. encode(p.version),
         "project_path=" .. encode(p.path),
         "resolution_mode=" .. tostring(p.resolutionMode or "basic"),
-        "grid_width=" .. tostring(p.gridWidth),
-        "grid_height=" .. tostring(p.gridHeight),
+        "grid_width=" .. tostring(gridWidth),
+        "grid_height=" .. tostring(gridHeight),
         "pixel_width=" .. tostring(pixelWidth),
         "pixel_height=" .. tostring(pixelHeight),
         "cell_size=" .. tostring(cellSize),
-        "steps_per_second=" .. tostring(p.stepsPerSecond)
+        "steps_per_second=" .. tostring(p.stepsPerSecond or 10),
+        "scene_count=" .. tostring(#scenes),
+        "active_scene_index=" .. tostring(activeIndex)
     }
+
+    for sceneIndex, scene in ipairs(scenes) do
+        local prefix = "scene_" .. sceneIndex .. "_"
+        local objects = scene.objects or {}
+
+        lines[#lines + 1] = prefix .. "name=" .. encode(scene.name)
+        lines[#lines + 1] = prefix .. "background=" .. encode(scene.background)
+        lines[#lines + 1] = prefix .. "object_count=" .. tostring(#objects)
+
+        for objectIndex, object in ipairs(objects) do
+            local objectPrefix = prefix .. "object_" .. objectIndex .. "_"
+
+            lines[#lines + 1] = objectPrefix .. "name=" .. encode(object.name)
+            lines[#lines + 1] = objectPrefix .. "x=" .. tostring(object.x or 0)
+            lines[#lines + 1] = objectPrefix .. "y=" .. tostring(object.y or 0)
+            lines[#lines + 1] = objectPrefix .. "sprite=" .. encode(object.sprite)
+
+            for rack = 1, 7 do
+                local blocks = object.racks and object.racks[rack] or {}
+
+                lines[#lines + 1] = objectPrefix .. "rack_" .. rack
+                    .. "=" .. encode(table.concat(blocks, ","))
+            end
+        end
+    end
 
     return table.concat(lines, "\n") .. "\n"
 end
@@ -713,6 +807,12 @@ local function parseProject(data)
         end
     end
 
+    local formatVersion = tonumber(values.format_version) or 2
+
+    if formatVersion < 2 or formatVersion > 3 then
+        return nil, "Unsupported project file version."
+    end
+
     local cellSize = tonumber(values.cell_size) or 20
     local gridWidth = tonumber(values.grid_width) or 20
     local gridHeight = tonumber(values.grid_height) or 16
@@ -738,7 +838,10 @@ local function parseProject(data)
             or (gridHeight * cellSize),
 
         cellSize = cellSize,
-        stepsPerSecond = tonumber(values.steps_per_second) or 10
+        stepsPerSecond = tonumber(values.steps_per_second) or 10,
+
+        scenes = {},
+        activeSceneIndex = 1
     }
 
     if p.name == "" then
@@ -765,6 +868,91 @@ local function parseProject(data)
 
     if p.cellSize < 1 or p.cellSize > 256 then
         return nil, "Invalid grid cell size."
+    end
+
+    local function loadObjects(scene, prefix, objectCount)
+        if objectCount < 0 or objectCount > 10000 then
+            return false, "Invalid object count."
+        end
+
+        for i = 1, objectCount do
+            local objectPrefix = prefix .. "object_" .. i .. "_"
+
+            local object = createObject(
+                decode(values[objectPrefix .. "name"] or ("Object " .. i)),
+                tonumber(values[objectPrefix .. "x"]) or 0,
+                tonumber(values[objectPrefix .. "y"]) or 0
+            )
+
+            object.sprite = decode(values[objectPrefix .. "sprite"] or "")
+
+            for rack = 1, 7 do
+                local rackData = decode(
+                    values[objectPrefix .. "rack_" .. rack] or ""
+                )
+
+                for block in rackData:gmatch("[^,]+") do
+                    object.racks[rack][#object.racks[rack] + 1] = block
+                end
+            end
+
+            scene.objects[#scene.objects + 1] = object
+        end
+
+        return true
+    end
+
+    if formatVersion == 2 or not values.scene_count then
+        -- Migrate the old single-scene format.
+        local scene = createScene(
+            decode(values.scene_name or "Scene 1")
+        )
+
+        scene.background = decode(values.scene_background or "")
+
+        local objectCount = tonumber(values.object_count) or 0
+        local success, err = loadObjects(scene, "", objectCount)
+
+        if not success then
+            return nil, err
+        end
+
+        p.scenes[1] = scene
+        p.activeSceneIndex = 1
+    else
+        local sceneCount = tonumber(values.scene_count) or 0
+
+        if sceneCount < 1 or sceneCount > 1000 then
+            return nil, "Invalid scene count."
+        end
+
+        p.activeSceneIndex = tonumber(values.active_scene_index) or 1
+
+        if p.activeSceneIndex < 1 or p.activeSceneIndex > sceneCount then
+            p.activeSceneIndex = 1
+        end
+
+        for i = 1, sceneCount do
+            local prefix = "scene_" .. i .. "_"
+
+            local scene = createScene(
+                decode(values[prefix .. "name"] or ("Scene " .. i))
+            )
+
+            scene.background = decode(values[prefix .. "background"] or "")
+
+            local objectCount = tonumber(
+                values[prefix .. "object_count"]
+            ) or 0
+
+            local success, err = loadObjects(scene, prefix, objectCount)
+
+            if not success then
+                return nil, err
+            end
+
+            p.scenes[#p.scenes + 1] = scene
+        end
     end
 
     return p
@@ -1075,6 +1263,7 @@ local function createProject()
         end
     end
 
+    
     project = {
         name = name,
         title = name,
@@ -1092,7 +1281,13 @@ local function createProject()
         pixelHeight = 320,
 
         cellSize = 20,
-        stepsPerSecond = 10
+        stepsPerSecond = 10,
+
+        scenes = {
+            createScene("Scene 1")
+        },
+
+        activeSceneIndex = 1
     }
 
     if not saveProject(false) then
@@ -1452,6 +1647,594 @@ local function advanceAssetEnumeration()
     end
 end
 
+local spriteCache = {}
+local backgroundCache = {}
+
+local function getSpriteImage(path)
+    if not path or path == "" then
+        return nil
+    end
+
+    if spriteCache[path] then
+        return spriteCache[path]
+    end
+
+    if not love.filesystem.getInfo(path) then
+        return nil
+    end
+
+    local success, image = pcall(love.graphics.newImage, path)
+
+    if success then
+        spriteCache[path] = image
+        return image
+    end
+
+    return nil
+end
+
+local function getBackgroundImage(path)
+    if not path or path == "" then
+        return nil
+    end
+
+    if backgroundCache[path] then
+        return backgroundCache[path]
+    end
+
+    if not love.filesystem.getInfo(path) then
+        return nil
+    end
+
+    local success, image = pcall(love.graphics.newImage, path)
+
+    if success then
+        backgroundCache[path] = image
+        return image
+    end
+
+    return nil
+end
+
+-- =========================================================
+-- SCENE AND OBJECT MANAGEMENT
+-- =========================================================
+
+local nameDialogMode = nil
+local getSelectedObject
+
+local function resetEditorSelection()
+    selectedObjectIndex = nil
+    draggingObject = nil
+    canvasView = nil
+    spriteAssignmentMode = false
+    activeField = nil
+end
+
+local function addScene()
+    if not project then return end
+
+    local scene = createScene("Scene " .. (#project.scenes + 1))
+
+    project.scenes[#project.scenes + 1] = scene
+    project.activeSceneIndex = #project.scenes
+
+    resetEditorSelection()
+    saveProject(false)
+    notify("Scene created.")
+end
+
+local function switchScene(index)
+    if not project or not project.scenes[index] then
+        return
+    end
+
+    project.activeSceneIndex = index
+    resetEditorSelection()
+    saveProject(false)
+end
+
+local function deleteScene()
+    if not project then return end
+
+    if #project.scenes <= 1 then
+        notify("A project must have at least one scene.")
+        return
+    end
+
+    table.remove(project.scenes, project.activeSceneIndex)
+
+    if project.activeSceneIndex > #project.scenes then
+        project.activeSceneIndex = #project.scenes
+    end
+
+    resetEditorSelection()
+    saveProject(false)
+    notify("Scene deleted.")
+end
+
+local function beginNameDialog(mode, currentName)
+    nameDialogMode = mode
+    fields.nameDialog = currentName or ""
+    activeField = "nameDialog"
+    modal = "name"
+end
+
+local function renameScene()
+    local scene = getActiveScene()
+
+    if not scene then return end
+
+    beginNameDialog("scene", scene.name)
+end
+
+local function renameObject()
+    local object = getSelectedObject()
+
+    if not object then
+        notify("Select an object first.")
+        return
+    end
+
+    beginNameDialog("object", object.name)
+end
+
+local function confirmNameDialog()
+    local name = tostring(fields.nameDialog or "")
+    name = name:gsub("^%s+", ""):gsub("%s+$", "")
+
+    if name == "" then
+        notify("Enter a name.")
+        return
+    end
+
+    if nameDialogMode == "scene" then
+        local scene = getActiveScene()
+
+        if scene then
+            scene.name = name
+            saveProject(false)
+            notify("Scene renamed.")
+        end
+
+    elseif nameDialogMode == "object" then
+        local object = getSelectedObject()
+
+        if object then
+            object.name = name
+            saveProject(false)
+            notify("Object renamed.")
+        end
+    end
+
+    modal = nil
+    activeField = nil
+    nameDialogMode = nil
+end
+
+local function addObject()
+    local scene = getActiveScene()
+
+    if not scene then return end
+
+    local number = #scene.objects + 1
+
+    local object = createObject(
+        "Object " .. number,
+        (project.pixelWidth or 400) / 2,
+        (project.pixelHeight or 320) / 2
+    )
+
+    scene.objects[#scene.objects + 1] = object
+    selectedObjectIndex = #scene.objects
+
+    saveProject(false)
+    notify("Object created.")
+end
+
+local function deleteObject()
+    local scene = getActiveScene()
+
+    if not scene or not selectedObjectIndex
+        or not scene.objects[selectedObjectIndex] then
+        notify("Select an object first.")
+        return
+    end
+
+    table.remove(scene.objects, selectedObjectIndex)
+
+    if #scene.objects == 0 then
+        selectedObjectIndex = nil
+    elseif selectedObjectIndex > #scene.objects then
+        selectedObjectIndex = #scene.objects
+    end
+
+    draggingObject = nil
+    saveProject(false)
+    notify("Object deleted.")
+end
+
+getSelectedObject = function()
+    local scene = getActiveScene()
+
+    if not scene then
+        return nil
+    end
+
+    return scene.objects[selectedObjectIndex]
+end
+
+local function assignSelectedSprite()
+    local object = getSelectedObject()
+
+    if not object or not selectedAsset then
+        notify("Select an object and a sprite first.")
+        return
+    end
+
+    if assetCategory ~= "sprites" then
+        notify("Only sprite assets can be assigned to objects.")
+        return
+    end
+
+    object.sprite = selectedAsset
+    spriteCache[object.sprite] = nil
+
+    spriteAssignmentMode = false
+    activeField = nil
+    screen = "editor"
+
+    saveProject(false)
+    notify("Sprite assigned to object.")
+end
+
+local function clearSelectedSprite()
+    local object = getSelectedObject()
+
+    if not object then
+        notify("Select an object first.")
+        return
+    end
+
+    object.sprite = ""
+    saveProject(false)
+
+    notify("Object sprite removed.")
+end
+
+local function assignSceneBackground()
+    local scene = getActiveScene()
+
+    if not scene or not selectedAsset then
+        notify("Select a background first.")
+        return
+    end
+
+    if assetCategory ~= "backgrounds" then
+        notify("Select an asset from Backgrounds.")
+        return
+    end
+
+    scene.background = selectedAsset
+
+    screen = "editor"
+    activeField = nil
+
+    saveProject(false)
+    notify("Scene background assigned.")
+end
+
+local function clearSceneBackground()
+    local scene = getActiveScene()
+
+    if not scene then return end
+
+    scene.background = ""
+    saveProject(false)
+
+    notify("Scene background removed.")
+end
+
+-- =========================================================
+-- VISUAL EDITOR: CANVAS
+-- =========================================================
+
+
+local function drawVisualEditor()
+    local w = love.graphics.getWidth()
+    local h = love.graphics.getHeight()
+
+    local scene = getActiveScene()
+    if not scene then return end
+
+    local objects = scene.objects
+
+    -- Left panel: scene and object management.
+    drawPanel(10, 85, 185, h - 105)
+    drawText("Scenes", 22, 96, titleFont)
+
+    drawButton("New", 20, 125, 50, 27, addScene)
+    drawButton("Rename", 75, 125, 65, 27, renameScene)
+    drawButton("Delete", 145, 125, 40, 27, deleteScene)
+
+    local sceneListY = 160
+
+    for i, item in ipairs(project.scenes) do
+        local y = sceneListY + (i - 1) * 25
+
+        if y + 23 > 270 then break end
+
+        drawPanel(
+            20, y, 165, 23,
+            project.activeSceneIndex == i
+                and colors.selected or colors.panel
+        )
+
+        drawText(item.name, 27, y + 4, smallFont)
+
+        local sceneIndex = i
+
+        buttons[#buttons + 1] = {
+            x = 20,
+            y = y,
+            w = 165,
+            h = 23,
+            callback = function()
+                switchScene(sceneIndex)
+            end
+        }
+    end
+
+    drawText("Objects", 22, 280, titleFont)
+
+    drawButton("Add Object", 20, 307, 165, 27, addObject)
+
+    for i, object in ipairs(objects) do
+        local y = 343 + (i - 1) * 29
+
+        if y + 25 > h - 30 then break end
+
+        drawPanel(
+            20, y, 165, 25,
+            selectedObjectIndex == i
+                and colors.selected or colors.panel
+        )
+
+        drawText(object.name, 28, y + 5, smallFont)
+
+        local objectIndex = i
+
+        buttons[#buttons + 1] = {
+            x = 20,
+            y = y,
+            w = 165,
+            h = 25,
+            callback = function()
+                selectedObjectIndex = objectIndex
+            end
+        }
+    end
+
+    -- Center panel: scene canvas.
+    local panelX = 205
+    local panelY = 85
+    local panelW = w - 445
+    local panelH = h - 105
+
+    drawPanel(panelX, panelY, panelW, panelH)
+    drawText("Scene Canvas - " .. scene.name,
+        panelX + 12, panelY + 12, titleFont)
+
+    local gameWidth = project.pixelWidth or 400
+    local gameHeight = project.pixelHeight or 320
+
+    local availableWidth = math.max(1, panelW - 35)
+    local availableHeight = math.max(1, panelH - 65)
+
+    local scale = math.min(
+        availableWidth / gameWidth,
+        availableHeight / gameHeight,
+        2
+    )
+
+    local canvasWidth = gameWidth * scale
+    local canvasHeight = gameHeight * scale
+
+    local canvasX = panelX + (panelW - canvasWidth) / 2
+    local canvasY = panelY + 45
+        + (availableHeight - canvasHeight) / 2
+
+    canvasView = {
+        x = canvasX,
+        y = canvasY,
+        w = canvasWidth,
+        h = canvasHeight,
+        scale = scale
+    }
+
+    setColor(colors.white)
+    love.graphics.rectangle(
+        "fill", canvasX, canvasY, canvasWidth, canvasHeight
+    )
+
+    -- Draw the active scene's background, if assigned.
+    local background = getBackgroundImage(scene.background)
+
+    if background then
+        local bw = background:getWidth()
+        local bh = background:getHeight()
+
+        local backgroundScale = math.max(
+            canvasWidth / bw,
+            canvasHeight / bh
+        )
+
+        local drawW = bw * backgroundScale
+        local drawH = bh * backgroundScale
+
+        love.graphics.setScissor(
+            canvasX, canvasY, canvasWidth, canvasHeight
+        )
+
+        setColor(colors.white)
+        love.graphics.draw(
+            background,
+            canvasX + (canvasWidth - drawW) / 2,
+            canvasY + (canvasHeight - drawH) / 2,
+            0,
+            backgroundScale,
+            backgroundScale
+        )
+
+        love.graphics.setScissor()
+    end
+
+    setColor(colors.dark)
+    love.graphics.rectangle(
+        "line", canvasX, canvasY, canvasWidth, canvasHeight
+    )
+
+    -- Draw objects belonging to this scene only.
+    for i, object in ipairs(objects) do
+        local sx = canvasX + object.x * scale
+        local sy = canvasY + object.y * scale
+
+        local image = getSpriteImage(object.sprite)
+
+        if image then
+            local iw = image:getWidth()
+            local ih = image:getHeight()
+            local imageScale = math.min(28 / iw, 28 / ih)
+
+            setColor(colors.white)
+            love.graphics.draw(
+                image,
+                sx - iw * imageScale / 2,
+                sy - ih * imageScale / 2,
+                0,
+                imageScale,
+                imageScale
+            )
+        else
+            setColor(colors.blue)
+            love.graphics.rectangle(
+                "fill", sx - 10, sy - 10, 20, 20
+            )
+
+            setColor(colors.white)
+            love.graphics.rectangle(
+                "line", sx - 10, sy - 10, 20, 20
+            )
+        end
+
+        if selectedObjectIndex == i then
+            setColor(colors.blue)
+            love.graphics.rectangle(
+                "line", sx - 17, sy - 17, 34, 34
+            )
+        end
+    end
+
+    -- Right panel: scene and object properties.
+    local rightX = w - 230
+    local rightW = 220
+
+    drawPanel(rightX, 85, rightW, h - 105)
+    drawText("Properties", rightX + 12, 98, titleFont)
+
+    drawText("Background", rightX + 12, 132, smallFont)
+
+    drawButton(
+        "Choose Background",
+        rightX + 10, 153, rightW - 20, 27,
+        function()
+            spriteAssignmentMode = false
+            assetCategory = "backgrounds"
+            refreshAssets()
+            screen = "assets"
+        end
+    )
+
+    drawButton(
+        "Remove Background",
+        rightX + 10, 185, rightW - 20, 27,
+        clearSceneBackground
+    )
+
+    drawText(
+        scene.background ~= "" and scene.background
+            or "No background assigned",
+        rightX + 12, 219, smallFont
+    )
+
+    local object = getSelectedObject()
+
+    if object then
+        drawText("Selected Object", rightX + 12, 252, titleFont)
+        drawText(object.name, rightX + 12, 278, smallFont)
+
+        drawButton(
+            "Rename Object",
+            rightX + 10, 300, 95, 27,
+            renameObject
+        )
+
+        drawButton(
+            "Delete Object",
+            rightX + 112, 300, 98, 27,
+            deleteObject
+        )
+
+        drawButton(
+            "Choose Sprite",
+            rightX + 10, 333, rightW - 20, 27,
+            function()
+                spriteAssignmentMode = true
+                assetCategory = "sprites"
+                refreshAssets()
+                screen = "assets"
+            end
+        )
+
+        drawButton(
+            "Remove Sprite",
+            rightX + 10, 365, rightW - 20, 27,
+            clearSelectedSprite
+        )
+
+        drawText(
+            object.sprite ~= "" and object.sprite or "No sprite assigned",
+            rightX + 12, 398, smallFont
+        )
+
+        drawText("Block Racks", rightX + 12, 425, titleFont)
+
+        for rack = 1, 7 do
+            local y = 453 + (rack - 1) * 42
+
+            if y + 35 > h - 25 then break end
+
+            drawPanel(
+                rightX + 10, y, rightW - 20, 35
+            )
+
+            drawText(
+                "Rack " .. rack,
+                rightX + 20, y + 10, smallFont
+            )
+
+            drawText(
+                tostring(#(object.racks[rack] or {})) .. " blocks",
+                rightX + rightW - 80, y + 10, smallFont
+            )
+        end
+    else
+        drawText("No object selected.", rightX + 12, 260, smallFont)
+        drawText("Select or add an object", rightX + 12, 282, smallFont)
+        drawText("to edit its properties.", rightX + 12, 300, smallFont)
+    end
+end
+
 -- =========================================================
 -- SCREENS
 -- =========================================================
@@ -1526,67 +2309,35 @@ local function drawEditor()
         saveProject()
     end)
 
-    drawButton("Assets", 92, 33, 85, 30, function()
+    drawButton("Add Object", 92, 33, 105, 30, addObject)
+
+    drawButton("Assets", 204, 33, 85, 30, function()
+        spriteAssignmentMode = false
         assetCategory = "sprites"
         refreshAssets()
         screen = "assets"
     end)
 
-    drawButton("Projects", 184, 33, 90, 30, function()
+    drawButton("Game Properties", 296, 33, 145, 30, openGameProperties)
+
+    drawButton("Projects", 448, 33, 90, 30, function()
         project = nil
         refreshProjects()
         screen = "home"
     end)
 
-    drawButton("Game Properties", 282, 33, 145, 30, openGameProperties)
-
     if not project then
         return
     end
 
-    drawPanel(10, 85, w - 20, 90)
+    getActiveScene()
 
-    drawText(project.name, 25, 95, titleFont, colors.blue)
-    drawText("Author: " .. project.author, 25, 125)
-    drawText("Version: " .. project.version, 25, 147)
-
-    drawPanel(10, 190, w - 20, h - 250)
-
-    drawText("Project Properties", 25, 205, titleFont)
-    drawText("Project Directory", 30, 245)
-    drawText(project.path, 30, 270, smallFont)
-
-    drawText("Game Resolution", 30, 305)
-
-    if project.resolutionMode == "advanced" then
-        drawText(
-            project.pixelWidth .. " × " .. project.pixelHeight .. " pixels",
-            30, 330
-        )
-    else
-        drawText(
-            project.gridWidth .. " × " .. project.gridHeight
-                .. " cells (" .. project.pixelWidth
-                .. " × " .. project.pixelHeight .. " pixels)",
-            30, 330
-        )
-    end
+    drawVisualEditor()
 
     drawText(
-        "Resolution Mode: "
-            .. (project.resolutionMode == "advanced" and "Advanced" or "Basic"),
-        30, 360
+        "Sao Visual v" .. APP_VERSION,
+        15, h - 35, smallFont
     )
-
-    drawText(
-        "Game steps per second: " .. project.stepsPerSecond,
-        30, 390
-    )
-
-    drawText("Game Description", 30, 425)
-    drawText(project.description, 30, 450, smallFont)
-
-    drawText("Sao Visual v" .. APP_VERSION, 15, h - 35, smallFont)
 end
 
 local function drawGameProperties()
@@ -1681,6 +2432,20 @@ local function drawAssets()
     drawButton("Import", 92, 33, 85, 30, importAsset)
     drawButton("Rename", 184, 33, 85, 30, renameAsset)
     drawButton("Delete", 276, 33, 85, 30, deleteAsset)
+    
+    if spriteAssignmentMode then
+        drawButton(
+            "Use Sprite",
+            370, 33, 110, 30,
+            assignSelectedSprite
+        )
+    elseif screen == "assets" and assetCategory == "backgrounds" then
+        drawButton(
+            "Use Background",
+            370, 33, 125, 30,
+            assignSceneBackground
+        )
+    end
 
     drawPanel(10, 85, 175, h - 105)
     drawText("Asset Categories", 22, 98, titleFont)
@@ -1907,6 +2672,36 @@ local function drawOpenProjectModal()
     end)
 end
 
+local function drawNameModal()
+    local w = love.graphics.getWidth()
+    local h = love.graphics.getHeight()
+
+    local mw, mh = 430, 180
+    local x = (w - mw) / 2
+    local y = (h - mh) / 2
+
+    local heading = nameDialogMode == "scene"
+        and "Rename Scene" or "Rename Object"
+
+    drawPanel(x, y, mw, mh)
+    drawPanel(x, y, mw, 35, colors.blue)
+    drawText(heading, x + 12, y + 8, font, colors.white)
+
+    drawField("Name", "nameDialog", x + 20, y + 75, 390, 30)
+
+    drawButton(
+        "Save",
+        x + 200, y + 125, 95, 32,
+        confirmNameDialog
+    )
+
+    drawButton("Cancel", x + 305, y + 125, 105, 32, function()
+        modal = nil
+        activeField = nil
+        nameDialogMode = nil
+    end)
+end
+
 local function drawRenameModal()
     local w = love.graphics.getWidth()
     local h = love.graphics.getHeight()
@@ -1987,6 +2782,8 @@ function love.draw()
         drawAssets()
     elseif screen == "properties" then
         drawGameProperties()
+    elseif modal == "name" then
+        drawNameModal()
     end
 
     if modal == "new" then
@@ -2003,6 +2800,28 @@ end
 function love.mousepressed(x, y, button)
     if button ~= 1 then
         return
+    end
+
+    local scene = getActiveScene()
+
+    if screen == "editor" and canvasView and scene then
+        local objects = scene.objects
+
+        for i = #objects, 1, -1 do
+            local object = objects[i]
+
+            local sx = canvasView.x + object.x * canvasView.scale
+            local sy = canvasView.y + object.y * canvasView.scale
+
+            if x >= sx - 17 and x <= sx + 17
+                and y >= sy - 17 and y <= sy + 17 then
+
+                selectedObjectIndex = i
+                draggingObject = i
+                activeField = nil
+                return
+            end
+        end
     end
 
     for i = #buttons, 1, -1 do
@@ -2075,6 +2894,8 @@ function love.keypressed(key)
                 confirmRename()
             elseif screen == "properties" then
                 applyGameProperties()
+            elseif modal == "name" then
+                confirmNameDialog()
             end
         end
 
@@ -2096,6 +2917,44 @@ function love.keypressed(key)
         modal = "new"
     elseif key == "o" and love.keyboard.isDown("lctrl", "rctrl") then
         loadProject()
+    end
+end
+
+function love.mousemoved(x, y, dx, dy)
+    local scene = getActiveScene()
+
+    if not draggingObject or not canvasView or not scene then
+        return
+    end
+
+    local object = scene.objects[draggingObject]
+
+    if not object then
+        draggingObject = nil
+        return
+    end
+
+    object.x = math.max(
+        0,
+        math.min(
+            project.pixelWidth,
+            (x - canvasView.x) / canvasView.scale
+        )
+    )
+
+    object.y = math.max(
+        0,
+        math.min(
+            project.pixelHeight,
+            (y - canvasView.y) / canvasView.scale
+        )
+    )
+end
+
+function love.mousereleased(x, y, button)
+    if button == 1 and draggingObject then
+        draggingObject = nil
+        saveProject(false)
     end
 end
 
