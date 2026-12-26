@@ -1092,7 +1092,7 @@ local function confirmRename()
     modal = nil
     activeField = nil
 
-    ()
+    refreshAssets()
     notify("Asset renamed successfully.")
 end
 
@@ -1112,7 +1112,7 @@ local function deleteAsset()
         return
     end
 
-    ()
+    refreshAssets()
     notify("Asset deleted successfully.")
 end
 
