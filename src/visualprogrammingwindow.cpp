@@ -2,117 +2,34 @@
 #include "visualprogrammingwindow.h"
 
 #include <QApplication>
-#include <QCoreApplication>
 #include <QComboBox>
-#include <QDoubleSpinBox>
-#include <QFormLayout>
-#include <QHBoxLayout>
-#include <QInputDialog>
-#include <QLabel>
 #include <QListWidget>
 #include <QListWidgetItem>
-#include <QMessageBox>
+#include <QLabel>
 #include <QPushButton>
-#include <QSpinBox>
+#include <QToolButton>
 #include <QVBoxLayout>
-#include <QWidget>
+#include <QHBoxLayout>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QSpinBox>
+#include <QDoubleSpinBox>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QInputDialog>
 #include <QIcon>
 #include <QDir>
-#include <QJsonValue>
-#include <QSignalBlocker>
-#include <QDragEnterEvent>
-#include <QDropEvent>
 #include <QMimeData>
 #include <QDrag>
-#include <QPainter>
-#include <QPixmap>
-#include <QSet>
-#include <QMap>
-#include <QLineEdit>
-#include <QListView>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QAbstractItemView>
+#include <QListView>
 #include <QSize>
-#include <functional>
-
-namespace
-{
-const QStringList eventTypes = {
-    "create", "step", "destroy",
-    "mouse", "keyboard", "collision"
-};
-
-const QStringList actionTypes = {
-    "set_movement",
-    "set_horizontal_movement",
-    "set_vertical_movement",
-    "set_position",
-    "set_random_position",
-    "play_sound",
-    "create_sprite",
-    "destroy_sprite",
-    "display_message",
-    "sleep",
-    "change_scene",
-    "stop_game"
-};
-
-QString iconPath(const QString& type)
-{
-    return QDir(QCoreApplication::applicationDirPath())
-        .filePath("assets/blocks/" + type + ".png");
-}
-
-QString displayName(const QString& type)
-{
-    static const QMap<QString, QString> names = {
-        {"on_create", "On Create"},
-        {"on_step", "On Step"},
-        {"on_destroy", "On Destroy"},
-        {"on_mouse", "On Mouse"},
-        {"on_keyboard", "On Keyboard"},
-        {"on_collision", "On Collision"},
-        {"set_movement", "Set Movement"},
-        {"set_horizontal_movement", "Set Horizontal Movement"},
-        {"set_vertical_movement", "Set Vertical Movement"},
-        {"set_position", "Set Position"},
-        {"set_random_position", "Set Random Position"},
-        {"play_sound", "Play Sound"},
-        {"create_sprite", "Create Sprite"},
-        {"destroy_sprite", "Destroy Sprite"},
-        {"display_message", "Display Message"},
-        {"sleep", "Sleep"},
-        {"change_scene", "Change Scene"},
-        {"stop_game", "Stop Game"}
-    };
-
-    return names.value(type, type);
-}
-
-QString description(const QString& type)
-{
-    static const QMap<QString, QString> descriptions = {
-        {"on_create", "Runs when a sprite instance is created."},
-        {"on_step", "Runs repeatedly at the project's step rate."},
-        {"on_destroy", "Runs when a sprite instance is destroyed."},
-        {"on_mouse", "Runs when the assigned mouse button is pressed."},
-        {"on_keyboard", "Runs when the assigned keyboard key is pressed."},
-        {"on_collision", "Runs when colliding with the assigned sprite."},
-        {"set_movement", "Sets movement direction and speed."},
-        {"set_horizontal_movement", "Sets horizontal movement speed."},
-        {"set_vertical_movement", "Sets vertical movement speed."},
-        {"set_position", "Sets the sprite's X and Y position."},
-        {"set_random_position", "Moves the sprite to a random position."},
-        {"play_sound", "Plays a selected sound asset."},
-        {"create_sprite", "Creates an instance of a selected sprite."},
-        {"destroy_sprite", "Destroys a selected sprite instance."},
-        {"display_message", "Displays a message during gameplay."},
-        {"sleep", "Pauses this event for a number of steps."},
-        {"change_scene", "Switches to a selected scene."},
-        {"stop_game", "Stops the running game."}
-    };
-
-    return descriptions.value(type, "Visual programming block.");
-}
+#include <QMap>
+#include <QJsonValue>
+#include <QApplication>
+#include <QStyle>
 
 class BlockPalette : public QListWidget
 {
@@ -125,8 +42,9 @@ public:
         setGridSize(QSize(76, 72));
         setMovement(QListView::Static);
         setResizeMode(QListView::Adjust);
-        setDragEnabled(true);
         setSpacing(3);
+        setDragEnabled(true);
+        setSelectionMode(QAbstractItemView::SingleSelection);
     }
 
 protected:
@@ -147,6 +65,12 @@ public:
     explicit RackBlockList(QWidget* parent = nullptr)
         : QListWidget(parent)
     {
+        setViewMode(QListView::IconMode);
+        setIconSize(QSize(32, 32));
+        setGridSize(QSize(76, 72));
+        setMovement(QListView::Static);
+        setResizeMode(QListView::Adjust);
+        setSpacing(3);
         setAcceptDrops(true);
         setDragDropMode(QAbstractItemView::DropOnly);
         setDropIndicatorShown(true);
@@ -175,7 +99,7 @@ protected:
     {
         const QString type = event->mimeData()->text();
 
-        if (actionTypes().contains(type))
+        if (Project::actionTypes().contains(type))
         {
             if (onBlockDropped)
                 onBlockDropped(type);
@@ -187,60 +111,91 @@ protected:
             event->ignore();
         }
     }
-
-private:
-    QStringList actionTypes() const
-    {
-        return {
-            "set_movement",
-            "set_horizontal_movement",
-            "set_vertical_movement",
-            "set_position",
-            "set_random_position",
-            "play_sound",
-            "create_sprite",
-            "destroy_sprite",
-            "display_message",
-            "sleep",
-            "change_scene",
-            "stop_game"
-        };
-    }
 };
 
 VisualProgrammingWindow::VisualProgrammingWindow(
-    Project* projectData,
-    QWidget* parent
-)
-    : QMainWindow(parent),
-      project(projectData)
+    Project* project, QWidget* parent)
+    : QMainWindow(parent), project(project)
 {
+    setWindowTitle("Sao Visual - Visual Programming");
+    resize(1100, 700);
     setupInterface();
     refreshSprites();
-
-    resize(1100, 700);
-    setWindowTitle("Sao Visual - Visual Programming");
 }
 
-QString VisualProgrammingWindow::blockDisplayName(
-    const QString& type
-) const
+QString VisualProgrammingWindow::iconPath(const QString& type) const
 {
-    return displayName(type);
-}
-
-QString VisualProgrammingWindow::blockDescription(
-    const QString& type
-) const
-{
-    return description(type);
+    return QDir(QApplication::applicationDirPath())
+        .filePath("assets/blocks/" + type + ".png");
 }
 
 QString VisualProgrammingWindow::eventDisplayName(
-    const QString& type
-) const
+    const QString& type) const
 {
-    return displayName("on_" + type);
+    static const QMap<QString, QString> names = {
+        {"on_create", "On Create"},
+        {"on_step", "On Step"},
+        {"on_destroy", "On Destroy"},
+        {"on_mouse", "On Mouse"},
+        {"on_keyboard", "On Keyboard"},
+        {"on_collision", "On Collision"}
+    };
+
+    return names.value(type, type);
+}
+
+QString VisualProgrammingWindow::blockDisplayName(
+    const QString& type) const
+{
+    static const QMap<QString, QString> names = {
+        {"on_create", "On Create"},
+        {"on_step", "On Step"},
+        {"on_destroy", "On Destroy"},
+        {"on_mouse", "On Mouse"},
+        {"on_keyboard", "On Keyboard"},
+        {"on_collision", "On Collision"},
+        {"set_movement", "Set Movement"},
+        {"set_horizontal_movement", "Set Horizontal Movement"},
+        {"set_vertical_movement", "Set Vertical Movement"},
+        {"set_position", "Set Position"},
+        {"set_random_position", "Set Random Position"},
+        {"play_sound", "Play Sound"},
+        {"create_sprite", "Create Sprite"},
+        {"destroy_sprite", "Destroy Sprite"},
+        {"display_message", "Display Message"},
+        {"sleep", "Sleep"},
+        {"change_scene", "Change Scene"},
+        {"stop_game", "Stop Game"}
+    };
+
+    return names.value(type, type);
+}
+
+QString VisualProgrammingWindow::blockDescription(
+    const QString& type) const
+{
+    static const QMap<QString, QString> descriptions = {
+        {"on_create", "Runs once when this sprite is created."},
+        {"on_step", "Runs every game step."},
+        {"on_destroy", "Runs when this sprite is destroyed."},
+        {"on_mouse", "Runs when a mouse event occurs."},
+        {"on_keyboard", "Runs when a keyboard event occurs."},
+        {"on_collision", "Runs when this sprite collides with another sprite."},
+        {"set_movement", "Sets movement direction and speed."},
+        {"set_horizontal_movement", "Sets horizontal movement speed."},
+        {"set_vertical_movement", "Sets vertical movement speed."},
+        {"set_position", "Sets the sprite's X and Y position."},
+        {"set_random_position", "Moves the sprite to a random position."},
+        {"play_sound", "Plays a selected sound asset."},
+        {"create_sprite", "Creates a sprite at the specified position."},
+        {"destroy_sprite", "Destroys the selected sprite."},
+        {"display_message", "Displays a message."},
+        {"sleep", "Waits for a number of game steps."},
+        {"change_scene", "Changes to another scene."},
+        {"stop_game", "Stops the game."}
+    };
+
+    return descriptions.value(type, "Visual programming block.");
 }
 
 void VisualProgrammingWindow::setupInterface()
@@ -248,259 +203,212 @@ void VisualProgrammingWindow::setupInterface()
     QWidget* central = new QWidget(this);
     QHBoxLayout* mainLayout = new QHBoxLayout(central);
 
-    // Left side: sprites and reusable racks.
     QVBoxLayout* leftLayout = new QVBoxLayout;
+    QVBoxLayout* middleLayout = new QVBoxLayout;
+    QVBoxLayout* rightLayout = new QVBoxLayout;
 
-    leftLayout->addWidget(new QLabel("Sprite"));
+    QGroupBox* spriteGroup = new QGroupBox("Sprites");
+    QVBoxLayout* spriteLayout = new QVBoxLayout(spriteGroup);
 
     spriteSelector = new QComboBox;
-    leftLayout->addWidget(spriteSelector);
+    spriteLayout->addWidget(spriteSelector);
 
-    leftLayout->addWidget(new QLabel("Event Racks"));
+    QPushButton* newSpriteButton = new QPushButton("New Sprite");
+    QPushButton* renameSpriteButton = new QPushButton("Rename");
+    QPushButton* deleteSpriteButton = new QPushButton("Delete");
+
+    spriteLayout->addWidget(newSpriteButton);
+    spriteLayout->addWidget(renameSpriteButton);
+    spriteLayout->addWidget(deleteSpriteButton);
+
+    leftLayout->addWidget(spriteGroup);
+
+    QGroupBox* rackGroup = new QGroupBox("Event Racks");
+    QVBoxLayout* rackLayout = new QVBoxLayout(rackGroup);
 
     rackSelector = new QComboBox;
-    leftLayout->addWidget(rackSelector);
+    rackLayout->addWidget(rackSelector);
 
-    QPushButton* createRackButton =
-        new QPushButton("Create Event Rack");
+    QLabel* rackHint = new QLabel(
+        "Each sprite always has six event racks.");
+    rackHint->setWordWrap(true);
+    rackLayout->addWidget(rackHint);
 
-    QPushButton* deleteRackButton =
-        new QPushButton("Delete Event Rack");
-
-    leftLayout->addWidget(createRackButton);
-    leftLayout->addWidget(deleteRackButton);
-
-    leftLayout->addWidget(new QLabel("Assign Event Rack"));
-
-    eventSelector = new QComboBox;
-
-    for (const QString& event : eventTypes)
-    {
-        eventSelector->addItem(
-            eventDisplayName(event),
-            event
-        );
-    }
-
-    leftLayout->addWidget(eventSelector);
-
-    QPushButton* assignButton =
-        new QPushButton("Assign to Sprite");
-
-    QPushButton* unassignButton =
-        new QPushButton("Unassign from Sprite");
-
-    leftLayout->addWidget(assignButton);
-    leftLayout->addWidget(unassignButton);
-
+    leftLayout->addWidget(rackGroup);
     leftLayout->addStretch();
 
-    // Center: blocks inside the selected rack.
-    QVBoxLayout* centerLayout = new QVBoxLayout;
+    QGroupBox* paletteGroup = new QGroupBox("Block Palette");
+    QVBoxLayout* paletteLayout = new QVBoxLayout(paletteGroup);
 
-    centerLayout->addWidget(new QLabel("Event Rack Blocks"));
-
-    RackBlockList* dropList = new RackBlockList;
-    rackList = dropList;
-
-    dropList->setViewMode(QListView::IconMode);
-    dropList->setIconSize(QSize(32, 32));
-    dropList->setGridSize(QSize(76, 72));
-    dropList->setMovement(QListView::Static);
-    dropList->setResizeMode(QListView::Adjust);
-    dropList->setSpacing(3);
-
-    centerLayout->addWidget(rackList);
-
-    QPushButton* deleteBlockButton =
-        new QPushButton("Delete Selected Block");
-
-    centerLayout->addWidget(deleteBlockButton);
-
-    // Right side: icon palette.
-    QVBoxLayout* paletteLayout = new QVBoxLayout;
-
-    paletteLayout->addWidget(new QLabel("Action Blocks"));
-
-    BlockPalette* palette = new BlockPalette;
-    blockPalette = palette;
-
-    for (const QString& type : actionTypes)
-    {
-        QListWidgetItem* item =
-            new QListWidgetItem(
-                QIcon(iconPath(type)),
-                "",
-                blockPalette
-            );
-
-        item->setData(Qt::UserRole, type);
-        item->setToolTip(
-            blockDisplayName(type) + "\n\n" +
-            blockDescription(type)
-        );
-
-        if (item->icon().isNull())
-        {
-            QPixmap placeholder(32, 32);
-            placeholder.fill(Qt::transparent);
-
-            QPainter painter(&placeholder);
-            painter.setPen(QPen(Qt::black, 1));
-            painter.setBrush(QColor("#D4D0C8"));
-            painter.drawRect(1, 1, 29, 29);
-            painter.drawText(
-                placeholder.rect(),
-                Qt::AlignCenter,
-                "?"
-            );
-
-            item->setIcon(QIcon(placeholder));
-        }
-    }
-
+    blockPalette = new BlockPalette;
     paletteLayout->addWidget(blockPalette);
 
-    // Parameter editor.
-    QVBoxLayout* parameterSide = new QVBoxLayout;
+    QLabel* paletteHint = new QLabel(
+        "Drag an action block into the selected rack.");
+    paletteHint->setWordWrap(true);
+    paletteLayout->addWidget(paletteHint);
 
-    parameterSide->addWidget(new QLabel("Block Parameters"));
+    middleLayout->addWidget(paletteGroup);
+
+    QGroupBox* rackBlocksGroup = new QGroupBox("Selected Event Rack");
+    QVBoxLayout* rackBlocksLayout = new QVBoxLayout(rackBlocksGroup);
+
+    rackBlocks = new RackBlockList;
+    rackBlocksLayout->addWidget(rackBlocks);
+
+    QPushButton* deleteBlockButton =
+        new QPushButton("Remove Selected Action");
+
+    QPushButton* upButton = new QPushButton("Move Up");
+    QPushButton* downButton = new QPushButton("Move Down");
+
+    QHBoxLayout* orderingLayout = new QHBoxLayout;
+    orderingLayout->addWidget(upButton);
+    orderingLayout->addWidget(downButton);
+    orderingLayout->addWidget(deleteBlockButton);
+
+    rackBlocksLayout->addLayout(orderingLayout);
+    rightLayout->addWidget(rackBlocksGroup);
+
+    QGroupBox* parameterGroup = new QGroupBox("Block Parameters");
+    QVBoxLayout* parameterOuterLayout =
+        new QVBoxLayout(parameterGroup);
+
+    selectedBlockLabel = new QLabel("Select an action block.");
+    parameterOuterLayout->addWidget(selectedBlockLabel);
 
     parameterContainer = new QWidget;
     parameterLayout = new QFormLayout(parameterContainer);
+    parameterOuterLayout->addWidget(parameterContainer);
 
-    parameterSide->addWidget(parameterContainer);
-    parameterSide->addStretch();
+    QPushButton* applyButton = new QPushButton("Apply Parameters");
+    parameterOuterLayout->addWidget(applyButton);
 
-    QPushButton* saveParametersButton =
-        new QPushButton("Apply Parameters");
-
-    parameterSide->addWidget(saveParametersButton);
-
-    QVBoxLayout* rightLayout = new QVBoxLayout;
-
-    rightLayout->addLayout(paletteLayout, 2);
-    rightLayout->addLayout(parameterSide, 3);
+    rightLayout->addWidget(parameterGroup);
 
     mainLayout->addLayout(leftLayout, 1);
-    mainLayout->addLayout(centerLayout, 2);
-    mainLayout->addLayout(rightLayout, 2);
+    mainLayout->addLayout(middleLayout, 2);
+    mainLayout->addLayout(rightLayout, 3);
 
     setCentralWidget(central);
 
+    const QString style = R"(
+        QMainWindow, QWidget {
+            background: #D4D0C8;
+            color: #000000;
+        }
+        QGroupBox {
+            border: 2px groove #FFFFFF;
+            margin-top: 8px;
+            padding: 8px;
+            font-weight: bold;
+        }
+        QGroupBox::title {
+            subcontrol-origin: margin;
+            left: 8px;
+            padding: 0 3px;
+        }
+        QPushButton, QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {
+            background: #FFFFFF;
+            color: #000000;
+            border: 2px solid;
+            border-color: #FFFFFF #404040 #404040 #FFFFFF;
+            padding: 4px;
+            min-height: 22px;
+        }
+        QListWidget {
+            background: #FFFFFF;
+            color: #000000;
+            border: 2px solid;
+            border-color: #404040 #FFFFFF #FFFFFF #404040;
+        }
+        QListWidget::item:selected {
+            background: #000080;
+            color: #FFFFFF;
+        }
+        QLabel {
+            color: #000000;
+        }
+    )";
+
+    setStyleSheet(style);
+
     connect(spriteSelector,
-            &QComboBox::currentIndexChanged,
-            this,
-            [this]()
-    {
+            qOverload<int>(&QComboBox::currentIndexChanged),
+            this, [this](int) {
+        selectedSpriteId =
+            spriteSelector->currentData().toString();
         refreshRacks();
     });
 
     connect(rackSelector,
-            &QComboBox::currentIndexChanged,
-            this,
-            [this]()
-    {
-        selectedRackId = rackSelector->currentData().toString();
+            qOverload<int>(&QComboBox::currentIndexChanged),
+            this, [this](int) {
+        selectedEventType =
+            rackSelector->currentData().toString();
         refreshBlocks();
     });
 
-    connect(createRackButton, &QPushButton::clicked,
-            this, &VisualProgrammingWindow::createRack);
+    connect(newSpriteButton, &QPushButton::clicked,
+            this, &VisualProgrammingWindow::createSprite);
 
-    connect(deleteRackButton, &QPushButton::clicked,
-            this, &VisualProgrammingWindow::deleteRack);
+    connect(renameSpriteButton, &QPushButton::clicked,
+            this, &VisualProgrammingWindow::renameSprite);
 
-    connect(assignButton, &QPushButton::clicked,
-            this, &VisualProgrammingWindow::assignRack);
-
-    connect(unassignButton, &QPushButton::clicked,
-            this, &VisualProgrammingWindow::unassignRack);
+    connect(deleteSpriteButton, &QPushButton::clicked,
+            this, &VisualProgrammingWindow::deleteSprite);
 
     connect(deleteBlockButton, &QPushButton::clicked,
             this, &VisualProgrammingWindow::deleteBlock);
 
-    connect(saveParametersButton, &QPushButton::clicked,
+    connect(upButton, &QPushButton::clicked,
+            this, &VisualProgrammingWindow::moveBlockUp);
+
+    connect(downButton, &QPushButton::clicked,
+            this, &VisualProgrammingWindow::moveBlockDown);
+
+    connect(applyButton, &QPushButton::clicked,
             this, &VisualProgrammingWindow::saveParameters);
 
-    connect(blockPalette, &QListWidget::itemDoubleClicked,
-            this,
-            [this](QListWidgetItem* item)
-    {
-        addBlock(item->data(Qt::UserRole).toString());
-    });
+    connect(rackBlocks, &QListWidget::itemClicked,
+            this, &VisualProgrammingWindow::selectBlock);
 
-    connect(rackList, &QListWidget::currentItemChanged,
-            this,
-            [this](QListWidgetItem* item)
-    {
-        selectBlock(item);
-    });
-
-    dropList->onBlockDropped =
-        [this](const QString& type)
-    {
+    auto* dropList = static_cast<RackBlockList*>(rackBlocks);
+    dropList->onBlockDropped = [this](const QString& type) {
         addBlock(type);
     };
 
-    setStyleSheet(R"(
-        QMainWindow, QWidget {
-            background-color: #D4D0C8;
-            color: black;
-        }
+    for (const QString& type : Project::actionTypes())
+    {
+        QListWidgetItem* item = new QListWidgetItem(
+            QIcon(iconPath(type)), "", blockPalette);
 
-        QLabel {
-            color: black;
-        }
-
-        QPushButton {
-            background-color: #D4D0C8;
-            color: black;
-            border-top: 2px solid white;
-            border-left: 2px solid white;
-            border-right: 2px solid #404040;
-            border-bottom: 2px solid #404040;
-            padding: 4px;
-        }
-
-        QPushButton:pressed {
-            border-top: 2px solid #404040;
-            border-left: 2px solid #404040;
-            border-right: 2px solid white;
-            border-bottom: 2px solid white;
-        }
-
-        QComboBox, QListWidget, QSpinBox, QDoubleSpinBox {
-            background-color: white;
-            color: black;
-            border: 2px inset #808080;
-        }
-
-        QListWidget::item:selected {
-            background-color: #000080;
-            color: white;
-        }
-
-        QToolTip {
-            background-color: #FFFFE1;
-            color: black;
-            border: 1px solid black;
-        }
-    )");
+        item->setData(Qt::UserRole, type);
+        item->setToolTip(
+            blockDisplayName(type) + "\n\n" +
+            blockDescription(type));
+    }
 }
 
 void VisualProgrammingWindow::refreshSprites()
 {
-    QSignalBlocker blocker(spriteSelector);
-
     spriteSelector->clear();
 
     if (!project)
         return;
 
     for (const SpriteDefinition& sprite : project->sprites)
-    {
         spriteSelector->addItem(sprite.name, sprite.id);
+
+    if (spriteSelector->count() > 0)
+    {
+        spriteSelector->setCurrentIndex(0);
+        selectedSpriteId =
+            spriteSelector->currentData().toString();
+    }
+    else
+    {
+        selectedSpriteId.clear();
     }
 
     refreshRacks();
@@ -508,79 +416,68 @@ void VisualProgrammingWindow::refreshSprites()
 
 void VisualProgrammingWindow::refreshRacks()
 {
-    QSignalBlocker blocker(rackSelector);
-
     rackSelector->clear();
 
-    if (!project)
-        return;
-
-    const QString spriteId = spriteSelector->currentData().toString();
-
-    const SpriteDefinition* sprite =
-        project->findSprite(spriteId);
-
-    for (const SpriteEventRack& rack : project->eventRacks)
+    for (const QString& type : Project::eventTypes())
     {
-        const bool assigned =
-            sprite && rack.assignedSpriteIds.contains(spriteId);
-
-        const QString suffix = assigned
-            ? " [Assigned]"
-            : " [Not Assigned]";
-
-        rackSelector->addItem(
-            rack.name + " (" + eventDisplayName(rack.eventType) +
-                ")" + suffix,
-            rack.id
-        );
+        rackSelector->addItem(eventDisplayName(type), type);
     }
 
-    const int index = rackSelector->findData(selectedRackId);
-
-    if (index >= 0)
-        rackSelector->setCurrentIndex(index);
-    else if (rackSelector->count() > 0)
+    if (rackSelector->count() > 0)
+    {
         rackSelector->setCurrentIndex(0);
-
-    selectedRackId = rackSelector->currentData().toString();
+        selectedEventType =
+            rackSelector->currentData().toString();
+    }
 
     refreshBlocks();
 }
 
 void VisualProgrammingWindow::refreshBlocks()
 {
-    rackList->clear();
+    rackBlocks->clear();
     selectedBlockId.clear();
 
-    if (!project)
+    if (!project || selectedSpriteId.isEmpty() ||
+        selectedEventType.isEmpty())
         return;
 
-    const SpriteEventRack* rack =
-        project->findEventRack(selectedRackId);
+    SpriteEventRack* rack =
+        project->findRack(selectedSpriteId, selectedEventType);
 
     if (!rack)
-    {
-        refreshParameters();
         return;
-    }
 
-    for (const VisualBlock& block : rack->blocks)
+    for (int i = 0; i < rack->blocks.size(); ++i)
     {
-        QListWidgetItem* item =
-            new QListWidgetItem(
-                QIcon(iconPath(block.type)),
-                "",
-                rackList
-            );
+        const VisualBlock& block = rack->blocks[i];
+
+        QListWidgetItem* item = new QListWidgetItem(
+            QIcon(iconPath(block.type)), "", rackBlocks);
 
         item->setData(Qt::UserRole, block.id);
         item->setToolTip(
             blockDisplayName(block.type) + "\n\n" +
-            blockDescription(block.type)
-        );
+            blockDescription(block.type));
+
+        if (i == 0)
+        {
+            item->setFlags(item->flags() & ~Qt::ItemIsDragEnabled);
+            item->setToolTip(
+                blockDisplayName(block.type) +
+                "\n\nEvent trigger. This block cannot be removed.");
+        }
     }
 
+    refreshParameters();
+}
+
+void VisualProgrammingWindow::selectBlock(QListWidgetItem* item)
+{
+    if (!item)
+        return;
+
+    selectedBlockId = item->data(Qt::UserRole).toString();
     refreshParameters();
 }
 
@@ -589,374 +486,260 @@ void VisualProgrammingWindow::refreshParameters()
     while (QLayoutItem* item = parameterLayout->takeAt(0))
     {
         if (item->widget())
-            item->widget()->deleteLater();
+            delete item->widget();
 
         delete item;
     }
 
-    if (!project)
-        return;
-
-    SpriteEventRack* rack =
-        project->findEventRack(selectedRackId);
-
-    if (!rack)
-        return;
-
-    VisualBlock* block = nullptr;
-
-    for (VisualBlock& candidate : rack->blocks)
+    if (!project || selectedBlockId.isEmpty())
     {
-        if (candidate.id == selectedBlockId)
-        {
-            block = &candidate;
-            break;
-        }
+        selectedBlockLabel->setText("Select an action block.");
+        return;
     }
+
+    VisualBlock* block = project->findBlock(
+        selectedSpriteId, selectedEventType, selectedBlockId);
 
     if (!block)
         return;
 
-    const QString type = block->type;
-
-    auto addInteger = [this, block](
-        const QString& key,
-        const QString& label)
+    if (block->type == selectedEventType)
     {
-        QSpinBox* control = new QSpinBox;
-        control->setRange(-1000000, 1000000);
-        control->setValue(block->parameters[key].toInt(0));
-        control->setProperty("parameterKey", key);
-        parameterLayout->addRow(label, control);
+        selectedBlockLabel->setText(
+            blockDisplayName(block->type) +
+            " — Event trigger");
+        return;
+    }
+
+    selectedBlockLabel->setText(blockDisplayName(block->type));
+
+    auto addSpin = [this, block](const QString& key,
+                                const QString& label,
+                                int minimum = -999999,
+                                int maximum = 999999)
+    {
+        QSpinBox* spin = new QSpinBox;
+        spin->setRange(minimum, maximum);
+        spin->setValue(block->parameters[key].toInt(0));
+        spin->setObjectName(key);
+        parameterLayout->addRow(label, spin);
     };
 
-    auto addDecimal = [this, block](
-        const QString& key,
-        const QString& label)
+    auto addText = [this, block](const QString& key,
+                                const QString& label)
     {
-        QDoubleSpinBox* control = new QDoubleSpinBox;
-        control->setRange(-1000000.0, 1000000.0);
-        control->setDecimals(3);
-        control->setValue(block->parameters[key].toDouble(0.0));
-        control->setProperty("parameterKey", key);
-        parameterLayout->addRow(label, control);
+        QLineEdit* edit = new QLineEdit;
+        edit->setText(block->parameters[key].toString());
+        edit->setObjectName(key);
+        parameterLayout->addRow(label, edit);
     };
+
+    const QString& type = block->type;
 
     if (type == "set_movement")
     {
-        addDecimal("direction", "Direction");
-        addDecimal("speed", "Speed");
-        addInteger("relevant", "Relevant (0 or 1)");
+        addSpin("direction", "Direction");
+        addSpin("speed", "Speed");
+        addSpin("relevant", "Relevant (0/1)", 0, 1);
     }
     else if (type == "set_horizontal_movement" ||
              type == "set_vertical_movement")
     {
-        addDecimal("speed", "Speed");
-        addInteger("relevant", "Relevant (0 or 1)");
+        addSpin("speed", "Speed");
+        addSpin("relevant", "Relevant (0/1)", 0, 1);
     }
     else if (type == "set_position")
     {
-        addInteger("x", "X Position");
-        addInteger("y", "Y Position");
-        addInteger("relevant", "Relevant (0 or 1)");
+        addSpin("x", "X");
+        addSpin("y", "Y");
+        addSpin("relevant", "Relevant (0/1)", 0, 1);
     }
     else if (type == "set_random_position")
     {
-        addInteger("x", "Minimum X");
-        addInteger("y", "Minimum Y");
-        addInteger("max_x", "Maximum X");
-        addInteger("max_y", "Maximum Y");
-    }
-    else if (type == "sleep")
-    {
-        addInteger("steps", "Steps");
+        addSpin("relevant", "Relevant (0/1)", 0, 1);
     }
     else if (type == "play_sound")
     {
-        QComboBox* selector = new QComboBox;
-
-        selector->addItem("None", "");
-
-        for (const ProjectAsset& asset : project->assets)
-            if (asset.type == "sound")
-                selector->addItem(asset.name, asset.id);
-
-        selector->setCurrentIndex(
-            selector->findData(
-                block->parameters["sound_id"].toString()
-            )
-        );
-
-        selector->setProperty("parameterKey", "sound_id");
-        parameterLayout->addRow("Sound", selector);
+        addText("sound", "Sound asset");
+        addSpin("relevant", "Relevant (0/1)", 0, 1);
     }
-    else if (type == "create_sprite" ||
-         type == "destroy_sprite")
+    else if (type == "create_sprite")
     {
-        QComboBox* selector = new QComboBox;
-        selector->addItem("None", "");
-
-        for (const SpriteDefinition& sprite : project->sprites)
-            selector->addItem(sprite.name, sprite.id);
-
-        selector->setCurrentIndex(
-            selector->findData(
-                block->parameters["sprite_id"].toString()
-            )
-        );
-
-        selector->setProperty("parameterKey", "sprite_id");
-        parameterLayout->addRow("Sprite", selector);
-
-        if (type == "create_sprite")
-        {
-            addInteger("x", "X Position");
-            addInteger("y", "Y Position");
-        }
+        addText("sprite", "Sprite");
+        addSpin("x", "X");
+        addSpin("y", "Y");
+        addSpin("relevant", "Relevant (0/1)", 0, 1);
+    }
+    else if (type == "destroy_sprite")
+    {
+        addText("sprite", "Sprite");
+        addSpin("relevant", "Relevant (0/1)", 0, 1);
     }
     else if (type == "display_message")
     {
-        QLineEdit* editor = new QLineEdit;
-        editor->setText(
-            block->parameters["message"].toString()
-        );
-
-        editor->setProperty("parameterKey", "message");
-        parameterLayout->addRow("Message", editor);
+        addText("message", "Message");
+        addSpin("relevant", "Relevant (0/1)", 0, 1);
+    }
+    else if (type == "sleep")
+    {
+        addSpin("steps", "Steps", 0, 999999);
+        addSpin("relevant", "Relevant (0/1)", 0, 1);
     }
     else if (type == "change_scene")
     {
-        QComboBox* selector = new QComboBox;
-
-        selector->addItem("None", "");
-
-        for (const ProjectScene& scene : project->scenes)
-            selector->addItem(scene.name, scene.id);
-
-        selector->setCurrentIndex(
-            selector->findData(
-                block->parameters["scene_id"].toString()
-            )
-        );
-
-        selector->setProperty("parameterKey", "scene_id");
-        parameterLayout->addRow("Scene", selector);
+        addText("scene", "Scene");
+        addSpin("relevant", "Relevant (0/1)", 0, 1);
     }
-    else
+    else if (type == "stop_game")
     {
-        parameterLayout->addRow(
-            new QLabel("This block has no configurable parameters.")
-        );
+        addSpin("relevant", "Relevant (0/1)", 0, 1);
     }
-}
-
-void VisualProgrammingWindow::createRack()
-{
-    if (!project)
-        return;
-
-    bool accepted = false;
-
-    const QString name = QInputDialog::getText(
-        this,
-        "Create Event Rack",
-        "Rack name:",
-        QLineEdit::Normal,
-        "New Event Rack",
-        &accepted
-    );
-
-    if (!accepted || name.trimmed().isEmpty())
-        return;
-
-    const QString eventType =
-        eventSelector->currentData().toString();
-
-    SpriteEventRack* rack =
-        project->createEventRack(name, eventType);
-
-    if (!rack)
-        return;
-
-    emit projectModified();
-
-    refreshRacks();
-}
-
-void VisualProgrammingWindow::deleteRack()
-{
-    if (!project || selectedRackId.isEmpty())
-        return;
-
-    if (QMessageBox::question(
-            this,
-            "Delete Event Rack",
-            "Delete this reusable event rack and all its blocks?"
-        ) != QMessageBox::Yes)
-    {
-        return;
-    }
-
-    project->removeEventRack(selectedRackId);
-    selectedRackId.clear();
-
-    emit projectModified();
-
-    refreshRacks();
-}
-
-void VisualProgrammingWindow::assignRack()
-{
-    if (!project)
-        return;
-
-    const QString spriteId =
-        spriteSelector->currentData().toString();
-
-    const QString rackId =
-        rackSelector->currentData().toString();
-
-    if (spriteId.isEmpty() || rackId.isEmpty())
-    {
-        QMessageBox::information(
-            this,
-            "Assign Event Rack",
-            "Select a sprite and an existing event rack."
-        );
-        return;
-    }
-
-    if (project->assignRackToSprite(rackId, spriteId))
-    {
-        emit projectModified();
-        refreshRacks();
-    }
-}
-
-void VisualProgrammingWindow::unassignRack()
-{
-    if (!project)
-        return;
-
-    const QString spriteId =
-        spriteSelector->currentData().toString();
-
-    if (spriteId.isEmpty() || selectedRackId.isEmpty())
-        return;
-
-    project->unassignRackFromSprite(selectedRackId, spriteId);
-
-    emit projectModified();
-    refreshRacks();
-}
-
-void VisualProgrammingWindow::addBlock(const QString& type)
-{
-    if (!project || selectedRackId.isEmpty())
-    {
-        QMessageBox::information(
-            this,
-            "Add Block",
-            "Select a sprite and an assigned event rack first."
-        );
-        return;
-    }
-
-    if (!project->addBlock(selectedRackId, type))
-        return;
-
-    emit projectModified();
-    refreshBlocks();
-
-    if (rackList->count() > 0)
-        rackList->setCurrentRow(rackList->count() - 1);
-}
-
-void VisualProgrammingWindow::deleteBlock()
-{
-    if (!project || selectedRackId.isEmpty() ||
-        selectedBlockId.isEmpty())
-        return;
-
-    project->removeBlock(selectedRackId, selectedBlockId);
-
-    emit projectModified();
-    refreshBlocks();
-}
-
-void VisualProgrammingWindow::selectBlock(QListWidgetItem* item)
-{
-    selectedBlockId = item
-        ? item->data(Qt::UserRole).toString()
-        : QString();
-
-    refreshParameters();
 }
 
 void VisualProgrammingWindow::saveParameters()
 {
-    if (!project || selectedRackId.isEmpty() ||
-        selectedBlockId.isEmpty())
+    if (!project || selectedBlockId.isEmpty())
         return;
 
-    SpriteEventRack* rack =
-        project->findEventRack(selectedRackId);
+    VisualBlock* block = project->findBlock(
+        selectedSpriteId, selectedEventType, selectedBlockId);
 
-    if (!rack)
+    if (!block || block->type == selectedEventType)
         return;
 
-    VisualBlock* block = nullptr;
-
-    for (VisualBlock& candidate : rack->blocks)
+    for (int i = 0; i < parameterLayout->rowCount(); ++i)
     {
-        if (candidate.id == selectedBlockId)
-        {
-            block = &candidate;
-            break;
-        }
-    }
+        QLayoutItem* labelItem = parameterLayout->itemAt(
+            i, QFormLayout::LabelRole);
 
-    if (!block)
-        return;
+        QLayoutItem* fieldItem = parameterLayout->itemAt(
+            i, QFormLayout::FieldRole);
 
-    for (int i = 0; i < parameterLayout->count(); ++i)
-    {
-        QLayoutItem* layoutItem = parameterLayout->itemAt(i);
-        QWidget* widget = layoutItem ? layoutItem->widget() : nullptr;
-
-        if (!widget)
+        if (!labelItem || !fieldItem || !fieldItem->widget())
             continue;
 
-        const QString key =
-            widget->property("parameterKey").toString();
-
-        if (key.isEmpty())
-            continue;
+        QWidget* widget = fieldItem->widget();
+        const QString key = widget->objectName();
 
         if (auto* spin = qobject_cast<QSpinBox*>(widget))
-        {
             block->parameters[key] = spin->value();
-        }
-        else if (auto* decimal =
-                 qobject_cast<QDoubleSpinBox*>(widget))
-        {
-            block->parameters[key] = decimal->value();
-        }
-        else if (auto* combo = qobject_cast<QComboBox*>(widget))
-        {
-            block->parameters[key] = combo->currentData().toString();
-        }
-        else if (auto* editor = qobject_cast<QLineEdit*>(widget))
-        {
-            block->parameters[key] = editor->text();
-        }
+        else if (auto* edit = qobject_cast<QLineEdit*>(widget))
+            block->parameters[key] = edit->text();
     }
 
     emit projectModified();
+}
 
-    QMessageBox::information(
-        this,
-        "Parameters",
-        "Block parameters updated."
-    );
+void VisualProgrammingWindow::addBlock(const QString& type)
+{
+    if (!project || selectedSpriteId.isEmpty())
+        return;
+
+    if (project->addActionBlock(
+            selectedSpriteId, selectedEventType, type))
+    {
+        refreshBlocks();
+        emit projectModified();
+    }
+}
+
+void VisualProgrammingWindow::deleteBlock()
+{
+    if (selectedBlockId.isEmpty())
+        return;
+
+    if (project->removeActionBlock(
+            selectedSpriteId, selectedEventType, selectedBlockId))
+    {
+        refreshBlocks();
+        emit projectModified();
+    }
+}
+
+void VisualProgrammingWindow::moveBlockUp()
+{
+    const int row = rackBlocks->currentRow();
+
+    if (row <= 1)
+        return;
+
+    if (project->moveActionBlock(
+            selectedSpriteId, selectedEventType, row, row - 1))
+    {
+        refreshBlocks();
+        rackBlocks->setCurrentRow(row - 1);
+        emit projectModified();
+    }
+}
+
+void VisualProgrammingWindow::moveBlockDown()
+{
+    const int row = rackBlocks->currentRow();
+
+    if (row < 1 || row >= rackBlocks->count() - 1)
+        return;
+
+    if (project->moveActionBlock(
+            selectedSpriteId, selectedEventType, row, row + 1))
+    {
+        refreshBlocks();
+        rackBlocks->setCurrentRow(row + 1);
+        emit projectModified();
+    }
+}
+
+void VisualProgrammingWindow::createSprite()
+{
+    bool ok = false;
+    const QString name = QInputDialog::getText(
+        this, "New Sprite", "Sprite name:",
+        QLineEdit::Normal, "Sprite", &ok);
+
+    if (!ok || name.trimmed().isEmpty())
+        return;
+
+    project->createSprite(name.trimmed());
+    refreshSprites();
+    emit projectModified();
+}
+
+void VisualProgrammingWindow::renameSprite()
+{
+    SpriteDefinition* sprite =
+        project->findSprite(selectedSpriteId);
+
+    if (!sprite)
+        return;
+
+    bool ok = false;
+    const QString name = QInputDialog::getText(
+        this, "Rename Sprite", "Sprite name:",
+        QLineEdit::Normal, sprite->name, &ok);
+
+    if (!ok || name.trimmed().isEmpty())
+        return;
+
+    sprite->name = name.trimmed();
+    refreshSprites();
+    emit projectModified();
+}
+
+void VisualProgrammingWindow::deleteSprite()
+{
+    SpriteDefinition* sprite =
+        project->findSprite(selectedSpriteId);
+
+    if (!sprite)
+        return;
+
+    if (QMessageBox::question(
+            this, "Delete Sprite",
+            "Delete this sprite and all its scene instances?") !=
+        QMessageBox::Yes)
+        return;
+
+    project->removeSprite(selectedSpriteId);
+    selectedSpriteId.clear();
+    refreshSprites();
+    emit projectModified();
 }
