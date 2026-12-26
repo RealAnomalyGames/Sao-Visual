@@ -813,7 +813,7 @@ local function refreshProjects()
     end
 end
 
-local refreshAssets
+local 
 
 -- =========================================================
 -- PROJECT MANAGEMENT
@@ -1033,7 +1033,7 @@ local function importAsset()
         return
     end
 
-    refreshAssets()
+    ()
     notify("Asset imported successfully.")
 end
 
@@ -1092,7 +1092,7 @@ local function confirmRename()
     modal = nil
     activeField = nil
 
-    refreshAssets()
+    ()
     notify("Asset renamed successfully.")
 end
 
@@ -1112,7 +1112,7 @@ local function deleteAsset()
         return
     end
 
-    refreshAssets()
+    ()
     notify("Asset deleted successfully.")
 end
 
@@ -1128,10 +1128,13 @@ local function closeAssetEnumeration()
     assetEnumeration = nil
 end
 
+local assetNamesSeen = {}
+
 refreshAssets = function()
     closeAssetEnumeration()
 
     assets = {}
+    assetNamesSeen = {}
     selectedAsset = nil
     assetPreview = nil
     assetScroll = 0
@@ -1178,8 +1181,12 @@ refreshAssets = function()
 
     if name ~= "." and name ~= ".." then
         local attributes = tonumber(data.dwFileAttributes)
+        local key = name:lower()
 
-        if bit.band(attributes, FILE_ATTRIBUTE_DIRECTORY) == 0 then
+        if bit.band(attributes, FILE_ATTRIBUTE_DIRECTORY) == 0
+            and not assetNamesSeen[key] then
+
+            assetNamesSeen[key] = true
             assets[#assets + 1] = name
         end
     end
