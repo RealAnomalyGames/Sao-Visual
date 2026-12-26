@@ -513,6 +513,7 @@ local selectedAsset = nil
 local assetPreview = nil
 local soundPreview = nil
 local assetEnumeration = nil
+local propertyResolutionMode = "basic"
 
 local assetScroll = 0
 
@@ -658,17 +659,29 @@ end
 -- =========================================================
 
 local function serializeProject(p)
+    local cellSize = p.cellSize or 20
+
+    local pixelWidth = p.pixelWidth
+        or (p.gridWidth * cellSize)
+
+    local pixelHeight = p.pixelHeight
+        or (p.gridHeight * cellSize)
+
     local lines = {
         "SAO_VISUAL_PROJECT",
-        "format_version=1",
+        "format_version=2",
         "name=" .. encode(p.name),
+        "title=" .. encode(p.title or p.name),
         "author=" .. encode(p.author),
         "description=" .. encode(p.description),
         "version=" .. encode(p.version),
         "project_path=" .. encode(p.path),
+        "resolution_mode=" .. tostring(p.resolutionMode or "basic"),
         "grid_width=" .. tostring(p.gridWidth),
         "grid_height=" .. tostring(p.gridHeight),
-        "cell_size=20",
+        "pixel_width=" .. tostring(pixelWidth),
+        "pixel_height=" .. tostring(pixelHeight),
+        "cell_size=" .. tostring(cellSize),
         "steps_per_second=" .. tostring(p.stepsPerSecond)
     }
 
@@ -700,14 +713,31 @@ local function parseProject(data)
         end
     end
 
+    local cellSize = tonumber(values.cell_size) or 20
+    local gridWidth = tonumber(values.grid_width) or 20
+    local gridHeight = tonumber(values.grid_height) or 16
+
     local p = {
         name = decode(values.name),
+        title = decode(values.title or values.name),
         author = decode(values.author),
         description = decode(values.description),
         version = decode(values.version or "1.0.0"),
         path = decode(values.project_path),
-        gridWidth = tonumber(values.grid_width) or 20,
-        gridHeight = tonumber(values.grid_height) or 16,
+
+        resolutionMode = values.resolution_mode == "advanced"
+            and "advanced" or "basic",
+
+        gridWidth = gridWidth,
+        gridHeight = gridHeight,
+
+        pixelWidth = tonumber(values.pixel_width)
+            or (gridWidth * cellSize),
+
+        pixelHeight = tonumber(values.pixel_height)
+            or (gridHeight * cellSize),
+
+        cellSize = cellSize,
         stepsPerSecond = tonumber(values.steps_per_second) or 10
     }
 
@@ -715,12 +745,26 @@ local function parseProject(data)
         return nil, "Project name is missing."
     end
 
-    if p.gridWidth < 1 or p.gridHeight < 1 then
-        return nil, "Invalid game resolution."
+    if p.title == "" then
+        p.title = p.name
+    end
+
+    if p.gridWidth < 1 or p.gridHeight < 1
+        or p.gridWidth > 819 or p.gridHeight > 819 then
+        return nil, "Invalid game grid dimensions."
+    end
+
+    if p.pixelWidth < 1 or p.pixelHeight < 1
+        or p.pixelWidth > 16384 or p.pixelHeight > 16384 then
+        return nil, "Invalid game pixel resolution."
     end
 
     if p.stepsPerSecond < 1 or p.stepsPerSecond > 1000 then
         return nil, "Invalid game step rate."
+    end
+
+    if p.cellSize < 1 or p.cellSize > 256 then
+        return nil, "Invalid grid cell size."
     end
 
     return p
@@ -757,6 +801,175 @@ local function saveProject(showNotification)
     end
 
     return true
+end
+
+-- =========================================================
+-- GAME PROPERTIES
+-- =========================================================
+
+local function openGameProperties()
+    if not project then
+        return
+    end
+
+    propertyResolutionMode = project.resolutionMode or "basic"
+
+    fields = {
+        gameTitle = project.title or project.name,
+        gameAuthor = project.author or "",
+        gameDescription = project.description or "",
+        gameVersion = project.version or "1.0.0",
+
+        gridWidth = tostring(project.gridWidth),
+        gridHeight = tostring(project.gridHeight),
+
+        pixelWidth = tostring(project.pixelWidth
+            or project.gridWidth * project.cellSize),
+
+        pixelHeight = tostring(project.pixelHeight
+            or project.gridHeight * project.cellSize),
+
+        stepsPerSecond = tostring(project.stepsPerSecond)
+    }
+
+    activeField = nil
+    screen = "properties"
+end
+
+local function switchResolutionMode(mode)
+    if mode == propertyResolutionMode then
+        return
+    end
+
+    local cellSize = project.cellSize or 20
+
+    if mode == "advanced" then
+        local gridWidth = tonumber(fields.gridWidth)
+            or project.gridWidth
+
+        local gridHeight = tonumber(fields.gridHeight)
+            or project.gridHeight
+
+        fields.pixelWidth = tostring(gridWidth * cellSize)
+        fields.pixelHeight = tostring(gridHeight * cellSize)
+
+    elseif mode == "basic" then
+        local pixelWidth = tonumber(fields.pixelWidth)
+            or project.pixelWidth
+
+        local pixelHeight = tonumber(fields.pixelHeight)
+            or project.pixelHeight
+
+        fields.gridWidth = tostring(
+            math.max(1, math.floor(pixelWidth / cellSize + 0.5))
+        )
+
+        fields.gridHeight = tostring(
+            math.max(1, math.floor(pixelHeight / cellSize + 0.5))
+        )
+    else
+        return
+    end
+
+    propertyResolutionMode = mode
+    activeField = nil
+end
+
+local function readPositiveInteger(value, minimum, maximum)
+    value = tostring(value or "")
+
+    if not value:match("^%d+$") then
+        return nil
+    end
+
+    local number = tonumber(value)
+
+    if not number or number < minimum or number > maximum then
+        return nil
+    end
+
+    return number
+end
+
+local function applyGameProperties()
+    if not project then
+        return
+    end
+
+    local title = tostring(fields.gameTitle or "")
+    title = title:gsub("^%s+", ""):gsub("%s+$", "")
+
+    if title == "" then
+        notify("Enter a game title.")
+        return
+    end
+
+    local steps = readPositiveInteger(
+        fields.stepsPerSecond, 1, 1000
+    )
+
+    if not steps then
+        notify("Steps per second must be between 1 and 1000.")
+        return
+    end
+
+    local cellSize = project.cellSize or 20
+
+    local gridWidth
+    local gridHeight
+    local pixelWidth
+    local pixelHeight
+
+    if propertyResolutionMode == "basic" then
+        gridWidth = readPositiveInteger(fields.gridWidth, 1, 819)
+        gridHeight = readPositiveInteger(fields.gridHeight, 1, 819)
+
+        if not gridWidth or not gridHeight then
+            notify("Grid dimensions must be between 1 and 819.")
+            return
+        end
+
+        pixelWidth = gridWidth * cellSize
+        pixelHeight = gridHeight * cellSize
+
+    else
+        pixelWidth = readPositiveInteger(fields.pixelWidth, 1, 16384)
+        pixelHeight = readPositiveInteger(fields.pixelHeight, 1, 16384)
+
+        if not pixelWidth or not pixelHeight then
+            notify("Pixel dimensions must be between 1 and 16384.")
+            return
+        end
+
+        gridWidth = math.max(
+            1, math.floor(pixelWidth / cellSize + 0.5)
+        )
+
+        gridHeight = math.max(
+            1, math.floor(pixelHeight / cellSize + 0.5)
+        )
+    end
+
+    project.title = title
+    project.author = fields.gameAuthor or ""
+    project.description = fields.gameDescription or ""
+    project.version = fields.gameVersion or "1.0.0"
+
+    project.resolutionMode = propertyResolutionMode
+
+    project.gridWidth = gridWidth
+    project.gridHeight = gridHeight
+
+    project.pixelWidth = pixelWidth
+    project.pixelHeight = pixelHeight
+
+    project.stepsPerSecond = steps
+
+    if saveProject(false) then
+        activeField = nil
+        screen = "editor"
+        notify("Game properties saved successfully.")
+    end
 end
 
 -- =========================================================
@@ -864,12 +1077,21 @@ local function createProject()
 
     project = {
         name = name,
+        title = name,
         author = fields.author or "",
         description = fields.description or "",
         version = fields.version ~= "" and fields.version or "1.0.0",
         path = path,
+
+        resolutionMode = "basic",
+
         gridWidth = 20,
         gridHeight = 16,
+
+        pixelWidth = 400,
+        pixelHeight = 320,
+
+        cellSize = 20,
         stepsPerSecond = 10
     }
 
@@ -1265,6 +1487,8 @@ local function drawHome()
 
     drawButton("Open Project", 128, 33, 110, 30, loadProject)
 
+    drawButton("Game Properties", 282, 33, 145, 30, openGameProperties)
+
     drawText("Welcome to Sao Visual", 35, 115, titleFont, colors.blue)
     drawText("Visual game development powered by Lua.", 35, 155)
 
@@ -1333,14 +1557,26 @@ local function drawEditor()
     drawText(project.path, 30, 270, smallFont)
 
     drawText("Game Resolution", 30, 305)
-    drawText(
-        project.gridWidth .. " × " .. project.gridHeight
-        .. " cells (" .. project.gridWidth * 20
-        .. " × " .. project.gridHeight * 20 .. " pixels)",
-        30, 330
-    )
 
-    drawText("Grid cell size: 20 × 20 pixels", 30, 360)
+    if project.resolutionMode == "advanced" then
+        drawText(
+            project.pixelWidth .. " × " .. project.pixelHeight .. " pixels",
+            30, 330
+        )
+    else
+        drawText(
+            project.gridWidth .. " × " .. project.gridHeight
+                .. " cells (" .. project.pixelWidth
+                .. " × " .. project.pixelHeight .. " pixels)",
+            30, 330
+        )
+    end
+
+    drawText(
+        "Resolution Mode: "
+            .. (project.resolutionMode == "advanced" and "Advanced" or "Basic"),
+        30, 360
+    )
 
     drawText(
         "Game steps per second: " .. project.stepsPerSecond,
@@ -1351,6 +1587,76 @@ local function drawEditor()
     drawText(project.description, 30, 450, smallFont)
 
     drawText("Sao Visual v" .. APP_VERSION, 15, h - 35, smallFont)
+end
+
+local function drawGameProperties()
+    local w = love.graphics.getWidth()
+    local h = love.graphics.getHeight()
+
+    drawMenuBar()
+    drawPanel(0, 27, w, 42)
+
+    drawText("Game Properties", 18, 85, titleFont, colors.blue)
+
+    -- Resolution panel
+    drawPanel(20, 120, 445, 350)
+    drawText("Resolution", 35, 135, titleFont)
+
+    drawButton("Basic", 40, 170, 130, 32, function()
+        switchResolutionMode("basic")
+    end)
+
+    drawButton("Advanced", 180, 170, 130, 32, function()
+        switchResolutionMode("advanced")
+    end)
+
+    if propertyResolutionMode == "basic" then
+        drawText("Configure resolution using grid dimensions.", 40, 220, smallFont)
+
+        drawField("Grid Width (cells)", "gridWidth", 40, 270, 175, 32)
+        drawField("Grid Height (cells)", "gridHeight", 245, 270, 175, 32)
+
+        local gw = tonumber(fields.gridWidth) or 0
+        local gh = tonumber(fields.gridHeight) or 0
+
+        drawText(
+            "Pixel Resolution: "
+                .. (gw * 20) .. " × " .. (gh * 20) .. " px",
+            40, 335
+        )
+
+        drawText("Grid Cell Size: 20 × 20 pixels", 40, 370, smallFont)
+
+    else
+        drawText("Configure resolution using exact pixel dimensions.", 40, 220, smallFont)
+
+        drawField("Width (pixels)", "pixelWidth", 40, 270, 175, 32)
+        drawField("Height (pixels)", "pixelHeight", 245, 270, 175, 32)
+
+        drawText("Grid Cell Size: 20 × 20 pixels", 40, 335, smallFont)
+    end
+
+    drawField(
+        "Steps per Second",
+        "stepsPerSecond",
+        40, 410, 175, 32
+    )
+
+    -- Game information panel
+    drawPanel(480, 120, w - 500, 350)
+    drawText("Game Information", 495, 135, titleFont)
+
+    drawField("Game Title", "gameTitle", 500, 195, w - 540, 32)
+    drawField("Author", "gameAuthor", 500, 265, w - 540, 32)
+    drawField("Version", "gameVersion", 500, 335, w - 540, 32)
+    drawField("Description", "gameDescription", 500, 405, w - 540, 32)
+
+    drawButton("Save Properties", w - 265, h - 65, 140, 35, applyGameProperties)
+
+    drawButton("Cancel", w - 115, h - 65, 95, 35, function()
+        activeField = nil
+        screen = "editor"
+    end)
 end
 
 local function makeAssetSelectionCallback(filename)
@@ -1679,6 +1985,8 @@ function love.draw()
         drawEditor()
     elseif screen == "assets" then
         drawAssets()
+    elseif screen == "properties" then
+        drawGameProperties()
     end
 
     if modal == "new" then
@@ -1745,6 +2053,9 @@ function love.keypressed(key)
             activeField = nil
         elseif screen == "assets" then
             screen = "editor"
+        elseif screen == "properties" then
+            activeField = nil
+            screen = "editor"
         end
 
         return
@@ -1761,6 +2072,8 @@ function love.keypressed(key)
                 createProject()
             elseif modal == "rename" then
                 confirmRename()
+            elseif screen == "properties" then
+                applyGameProperties()
             end
         end
 
