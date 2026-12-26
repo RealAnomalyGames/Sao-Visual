@@ -48,16 +48,21 @@ public:
     }
 
 protected:
-    QMimeData* mimeData(const QList<QListWidgetItem*> items) const override
+    QMimeData* mimeData(
+        const QList<QListWidgetItem*>& items
+    ) const override
     {
         QMimeData* mime = new QMimeData;
-
+    
         if (!items.isEmpty())
-            mime->setText(items.first()->data(Qt::UserRole).toString());
+        {
+            mime->setText(
+                items.first()->data(Qt::UserRole).toString()
+            );
+        }
 
         return mime;
     }
-};
 
 class RackBlockList : public QListWidget
 {
