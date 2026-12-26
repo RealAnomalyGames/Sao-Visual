@@ -1217,11 +1217,13 @@ local function advanceAssetEnumeration()
         local name = fromWide(assetEnumeration.data.cFileName)
 
         if name ~= "." and name ~= ".." then
-            local attributes = tonumber(
-                assetEnumeration.data.dwFileAttributes
-            )
+            local attributes = tonumber(assetEnumeration.data.dwFileAttributes)
+            local key = name:lower()
 
-            if bit.band(attributes, FILE_ATTRIBUTE_DIRECTORY) == 0 then
+            if bit.band(attributes, FILE_ATTRIBUTE_DIRECTORY) == 0
+                and not assetNamesSeen[key] then
+
+                assetNamesSeen[key] = true
                 assets[#assets + 1] = name
             end
         end
