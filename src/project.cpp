@@ -1,49 +1,22 @@
+
 #include "project.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileInfoList>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QUuid>
+#include <QSet>
 
 namespace
 {
-QString makeId()
+QString newId()
 {
     return QUuid::createUuid().toString(QUuid::WithoutBraces);
-}
-
-QStringList events()
-{
-    return {
-        "create",
-        "step",
-        "destroy",
-        "mouse",
-        "keyboard",
-        "collision"
-    };
-}
-
-QStringList actions()
-{
-    return {
-        "set_movement",
-        "set_horizontal_movement",
-        "set_vertical_movement",
-        "set_position",
-        "set_random_position",
-        "play_sound",
-        "create_sprite",
-        "destroy_sprite",
-        "display_message",
-        "sleep",
-        "change_scene",
-        "stop_game"
-    };
 }
 
 QString assetDirectory(const QString& type)
@@ -67,140 +40,451 @@ bool supportedAsset(const QString& type, const QString& extension)
     return false;
 }
 
-SpriteDefinition makeSprite(
-    const QString& name,
-    const QString& imageAssetId = {}
-)
-{
-    SpriteDefinition sprite;
-    sprite.id = makeId();
-    sprite.name = name;
-    sprite.imageAssetId = imageAssetId;
-
-    for (const QString& event : events())
-    {
-        SpriteEventRack rack;
-        rack.eventType = event;
-        sprite.eventRacks.append(rack);
-    }
-
-    return sprite;
-}
-
 QJsonObject blockToJson(const VisualBlock& block)
 {
-    return {
-        {"id", block.id},
-        {"type", block.type},
-        {"parameters", block.parameters}
-    };
-}
-
-QJsonObject spriteToJson(const SpriteDefinition& sprite)
-{
     QJsonObject object;
-    object["id"] = sprite.id;
-    object["name"] = sprite.name;
-    object["image_asset_id"] = sprite.imageAssetId;
-
-    QJsonObject eventObject;
-
-    for (const SpriteEventRack& rack : sprite.eventRacks)
-    {
-        QJsonArray blocks;
-
-        for (const VisualBlock& block : rack.blocks)
-            blocks.append(blockToJson(block));
-
-        eventObject[rack.eventType] = QJsonObject{
-            {"trigger_target", rack.triggerTarget},
-            {"blocks", blocks}
-        };
-    }
-
-    object["events"] = eventObject;
+    object["id"] = block.id;
+    object["type"] = block.type;
+    object["parameters"] = block.parameters;
     return object;
 }
 
-bool spriteFromJson(
-    const QJsonObject& object,
-    SpriteDefinition& sprite,
-    QString& error
-)
+VisualBlock blockFromJson(const QJsonObject& object)
 {
-    sprite.id = object["id"].toString();
-    sprite.name = object["name"].toString();
-    sprite.imageAssetId = object["image_asset_id"].toString();
-
-    if (sprite.id.isEmpty() || sprite.name.isEmpty())
-    {
-        error = "Invalid sprite definition.";
-        return false;
-    }
-
-    const QJsonObject eventObject = object["events"].toObject();
-
-    for (const QString& event : events())
-    {
-        SpriteEventRack rack;
-        rack.eventType = event;
-
-        const QJsonObject rackObject = eventObject[event].toObject();
-        rack.triggerTarget = rackObject["trigger_target"].toString();
-
-        const QJsonArray blocks = rackObject["blocks"].toArray();
-
-        for (const QJsonValue& value : blocks)
-        {
-            if (!value.isObject())
-                continue;
-
-            const QJsonObject blockObject = value.toObject();
-
-            VisualBlock block;
-            block.id = blockObject["id"].toString();
-            block.type = blockObject["type"].toString();
-            block.parameters = blockObject["parameters"].toObject();
-
-            if (block.id.isEmpty() || !actions().contains(block.type))
-            {
-                error = "Invalid visual programming block.";
-                return false;
-            }
-
-            rack.blocks.append(block);
-        }
-
-        sprite.eventRacks.append(rack);
-    }
-
-    return true;
+    VisualBlock block;
+    block.id = object["id"].toString(newId());
+    block.type = object["type"].toString();
+    block.parameters = object["parameters"].toObject();
+    return block;
 }
 }
 
 Project::Project()
 {
     ProjectScene scene;
-    scene.id = makeId();
+    scene.id = newId();
     scene.name = "Main";
     scenes.append(scene);
 }
 
-bool Project::save(const QString& filePath, QString& error) const
+ProjectScene* Project::findScene(const QString& id)
 {
-    const QFileInfo info(filePath);
-    QDir directory(info.absolutePath());
+    for (ProjectScene& scene : scenes)
+        if (scene.id == id)
+            return &scene;
 
-    if (!directory.exists() && !directory.mkpath("."))
+    return nullptr;
+}
+
+const ProjectAsset* Project::findAsset(const QString& id) const
+{
+    for (const ProjectAsset& asset : assets)
+        if (asset.id == id)
+            return &asset;
+
+    return nullptr;
+}
+
+SpriteDefinition* Project::findSprite(const QString& id)
+{
+    for (SpriteDefinition& sprite : sprites)
+        if (sprite.id == id)
+            return &sprite;
+
+    return nullptr;
+}
+
+const SpriteDefinition* Project::findSprite(const QString& id) const
+{
+    for (const SpriteDefinition& sprite : sprites)
+        if (sprite.id == id)
+            return &sprite;
+
+    return nullptr;
+}
+
+SpriteEventRack* Project::findEventRack(const QString& id)
+{
+    for (SpriteEventRack& rack : eventRacks)
+        if (rack.id == id)
+            return &rack;
+
+    return nullptr;
+}
+
+const SpriteEventRack* Project::findEventRack(const QString& id) const
+{
+    for (const SpriteEventRack& rack : eventRacks)
+        if (rack.id == id)
+            return &rack;
+
+    return nullptr;
+}
+
+SpriteDefinition* Project::createSprite(const QString& name)
+{
+    const QString cleanName = name.trimmed();
+
+    if (cleanName.isEmpty())
+        return nullptr;
+
+    for (const SpriteDefinition& existing : sprites)
+        if (existing.name.compare(cleanName, Qt::CaseInsensitive) == 0)
+            return nullptr;
+
+    SpriteDefinition sprite;
+    sprite.id = newId();
+    sprite.name = cleanName;
+    sprite.imageAssetId.clear();
+
+    sprites.append(sprite);
+    return &sprites.last();
+}
+
+bool Project::removeSprite(const QString& spriteId)
+{
+    SpriteDefinition* sprite = findSprite(spriteId);
+
+    if (!sprite)
+        return false;
+
+    for (const ProjectScene& scene : scenes)
+        for (const SceneSpriteInstance& instance : scene.sprites)
+            if (instance.spriteId == spriteId)
+                return false;
+
+    for (const QString& rackId : sprite->eventRackIds)
     {
-        error = "Could not create project directory.";
+        SpriteEventRack* rack = findEventRack(rackId);
+
+        if (rack)
+            rack->assignedSpriteIds.removeAll(spriteId);
+    }
+
+    for (int i = 0; i < sprites.size(); ++i)
+    {
+        if (sprites[i].id == spriteId)
+        {
+            sprites.removeAt(i);
+            return true;
+        }
+    }
+
+    return false;
+}
+
+SpriteEventRack* Project::createEventRack(
+    const QString& name,
+    const QString& eventType
+)
+{
+    static const QSet<QString> validEvents = {
+        "create", "step", "destroy",
+        "mouse", "keyboard", "collision"
+    };
+
+    const QString cleanName = name.trimmed();
+
+    if (cleanName.isEmpty() || !validEvents.contains(eventType))
+        return nullptr;
+
+    SpriteEventRack rack;
+    rack.id = newId();
+    rack.name = cleanName;
+    rack.eventType = eventType;
+
+    eventRacks.append(rack);
+    return &eventRacks.last();
+}
+
+bool Project::assignRackToSprite(
+    const QString& rackId,
+    const QString& spriteId
+)
+{
+    SpriteEventRack* rack = findEventRack(rackId);
+    SpriteDefinition* sprite = findSprite(spriteId);
+
+    if (!rack || !sprite)
+        return false;
+
+    if (!rack->assignedSpriteIds.contains(spriteId))
+        rack->assignedSpriteIds.append(spriteId);
+
+    if (!sprite->eventRackIds.contains(rackId))
+        sprite->eventRackIds.append(rackId);
+
+    return true;
+}
+
+bool Project::unassignRackFromSprite(
+    const QString& rackId,
+    const QString& spriteId
+)
+{
+    SpriteEventRack* rack = findEventRack(rackId);
+    SpriteDefinition* sprite = findSprite(spriteId);
+
+    if (!rack || !sprite)
+        return false;
+
+    rack->assignedSpriteIds.removeAll(spriteId);
+    sprite->eventRackIds.removeAll(rackId);
+
+    return true;
+}
+
+bool Project::removeEventRack(const QString& rackId)
+{
+    for (int i = 0; i < eventRacks.size(); ++i)
+    {
+        if (eventRacks[i].id == rackId)
+        {
+            for (const QString& spriteId :
+                 eventRacks[i].assignedSpriteIds)
+            {
+                SpriteDefinition* sprite = findSprite(spriteId);
+
+                if (sprite)
+                    sprite->eventRackIds.removeAll(rackId);
+            }
+
+            eventRacks.removeAt(i);
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool Project::addBlock(
+    const QString& rackId,
+    const QString& blockType
+)
+{
+    static const QSet<QString> validTypes = {
+        "set_movement",
+        "set_horizontal_movement",
+        "set_vertical_movement",
+        "set_position",
+        "set_random_position",
+        "play_sound",
+        "create_sprite",
+        "destroy_sprite",
+        "display_message",
+        "sleep",
+        "change_scene",
+        "stop_game"
+    };
+
+    SpriteEventRack* rack = findEventRack(rackId);
+
+    if (!rack || !validTypes.contains(blockType))
+        return false;
+
+    VisualBlock block;
+    block.id = newId();
+    block.type = blockType;
+
+    // Numeric parameters begin at zero.
+    block.parameters["speed"] = 0;
+    block.parameters["x"] = 0;
+    block.parameters["y"] = 0;
+    block.parameters["steps"] = 0;
+    block.parameters["relevant"] = false;
+
+    if (blockType == "play_sound")
+        block.parameters["sound_id"] = "";
+
+    if (blockType == "create_sprite" ||
+        blockType == "destroy_sprite")
+        block.parameters["sprite_id"] = "";
+
+    if (blockType == "change_scene")
+        block.parameters["scene_id"] = "";
+
+    if (blockType == "display_message")
+        block.parameters["message"] = "";
+
+    if (blockType == "set_movement")
+        block.parameters["direction"] = 0;
+
+    rack->blocks.append(block);
+    return true;
+}
+
+bool Project::removeBlock(
+    const QString& rackId,
+    const QString& blockId
+)
+{
+    SpriteEventRack* rack = findEventRack(rackId);
+
+    if (!rack)
+        return false;
+
+    for (int i = 0; i < rack->blocks.size(); ++i)
+    {
+        if (rack->blocks[i].id == blockId)
+        {
+            rack->blocks.removeAt(i);
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool Project::moveBlock(
+    const QString& rackId,
+    const QString& blockId,
+    int direction
+)
+{
+    SpriteEventRack* rack = findEventRack(rackId);
+
+    if (!rack || direction == 0)
+        return false;
+
+    int index = -1;
+
+    for (int i = 0; i < rack->blocks.size(); ++i)
+        if (rack->blocks[i].id == blockId)
+            index = i;
+
+    if (index < 0)
+        return false;
+
+    const int destination = index + (direction < 0 ? -1 : 1);
+
+    if (destination < 0 || destination >= rack->blocks.size())
+        return false;
+
+    rack->blocks.swapItemsAt(index, destination);
+    return true;
+}
+
+bool Project::importAsset(
+    const QString& projectFilePath,
+    const QString& sourcePath,
+    const QString& assetType,
+    QString& error
+)
+{
+    const QFileInfo sourceInfo(sourcePath);
+    const QString destinationDirectory = assetDirectory(assetType);
+
+    if (destinationDirectory.isEmpty() ||
+        !supportedAsset(assetType, sourceInfo.suffix()))
+    {
+        error = "Unsupported asset type or file format.";
         return false;
     }
 
-    directory.mkpath("assets/sprites");
-    directory.mkpath("assets/backgrounds");
-    directory.mkpath("assets/sounds");
-    directory.mkpath("scenes");
+    if (!sourceInfo.exists() || !sourceInfo.isFile())
+    {
+        error = "The selected file does not exist.";
+        return false;
+    }
+
+    const QString projectDirectory =
+        QFileInfo(projectFilePath).absolutePath();
+
+    const QString targetDirectory =
+        QDir(projectDirectory).filePath(destinationDirectory);
+
+    if (!QDir().mkpath(targetDirectory))
+    {
+        error = "Could not create the asset directory.";
+        return false;
+    }
+
+    QString fileName = sourceInfo.fileName();
+    QString targetPath = QDir(targetDirectory).filePath(fileName);
+
+    int counter = 2;
+
+    while (QFileInfo::exists(targetPath))
+    {
+        const QString baseName = sourceInfo.completeBaseName();
+        const QString suffix = sourceInfo.suffix();
+
+        fileName = QString("%1_%2.%3")
+            .arg(baseName)
+            .arg(counter++)
+            .arg(suffix);
+
+        targetPath = QDir(targetDirectory).filePath(fileName);
+    }
+
+    if (!QFile::copy(sourcePath, targetPath))
+    {
+        error = "Could not copy the selected asset.";
+        return false;
+    }
+
+    ProjectAsset asset;
+    asset.id = newId();
+    asset.name = sourceInfo.completeBaseName();
+    asset.type = assetType;
+    asset.path = destinationDirectory + "/" + fileName;
+    asset.format = sourceInfo.suffix().toLower();
+
+    assets.append(asset);
+    return true;
+}
+
+bool Project::removeAsset(
+    const QString& projectFilePath,
+    const QString& assetId,
+    QString& error
+)
+{
+    for (const SpriteDefinition& sprite : sprites)
+    {
+        if (sprite.imageAssetId == assetId)
+        {
+            error = "This image is assigned to a sprite. Remove the assignment first.";
+            return false;
+        }
+    }
+
+    for (int i = 0; i < assets.size(); ++i)
+    {
+        if (assets[i].id == assetId)
+        {
+            const QString absolutePath =
+                QDir(QFileInfo(projectFilePath).absolutePath())
+                    .filePath(assets[i].path);
+
+            if (QFileInfo::exists(absolutePath) &&
+                !QFile::remove(absolutePath))
+            {
+                error = "Could not delete the asset file.";
+                return false;
+            }
+
+            assets.removeAt(i);
+            return true;
+        }
+    }
+
+    error = "Asset not found.";
+    return false;
+}
+
+bool Project::save(
+    const QString& filePath,
+    QString& error
+) const
+{
+    const QString directory = QFileInfo(filePath).absolutePath();
+
+    QDir().mkpath(directory);
+    QDir().mkpath(directory + "/assets/sprites");
+    QDir().mkpath(directory + "/assets/backgrounds");
+    QDir().mkpath(directory + "/assets/sounds");
+    QDir().mkpath(directory + "/scenes");
 
     QJsonObject root;
     root["format_version"] = 2;
@@ -217,48 +501,90 @@ bool Project::save(const QString& filePath, QString& error) const
 
     for (const ProjectAsset& asset : assets)
     {
-        assetArray.append(QJsonObject{
-            {"id", asset.id},
-            {"name", asset.name},
-            {"type", asset.type},
-            {"path", asset.path},
-            {"format", asset.format}
-        });
+        QJsonObject object;
+        object["id"] = asset.id;
+        object["name"] = asset.name;
+        object["type"] = asset.type;
+        object["path"] = asset.path;
+        object["format"] = asset.format;
+        assetArray.append(object);
     }
 
     root["assets"] = assetArray;
-
-    QJsonArray spriteArray;
-
-    for (const SpriteDefinition& sprite : sprites)
-        spriteArray.append(spriteToJson(sprite));
-
-    root["sprites"] = spriteArray;
 
     QJsonArray sceneArray;
 
     for (const ProjectScene& scene : scenes)
     {
+        QJsonObject object;
+        object["id"] = scene.id;
+        object["name"] = scene.name;
+
         QJsonArray instances;
 
         for (const SceneSpriteInstance& instance : scene.sprites)
         {
-            instances.append(QJsonObject{
-                {"id", instance.id},
-                {"sprite_id", instance.spriteId},
-                {"x", instance.x},
-                {"y", instance.y}
-            });
+            QJsonObject spriteObject;
+            spriteObject["id"] = instance.id;
+            spriteObject["sprite_id"] = instance.spriteId;
+            spriteObject["x"] = instance.x;
+            spriteObject["y"] = instance.y;
+            instances.append(spriteObject);
         }
 
-        sceneArray.append(QJsonObject{
-            {"id", scene.id},
-            {"name", scene.name},
-            {"sprites", instances}
-        });
+        object["sprites"] = instances;
+        sceneArray.append(object);
     }
 
     root["scenes"] = sceneArray;
+
+    QJsonArray spriteArray;
+
+    for (const SpriteDefinition& sprite : sprites)
+    {
+        QJsonObject object;
+        object["id"] = sprite.id;
+        object["name"] = sprite.name;
+        object["image_asset_id"] = sprite.imageAssetId;
+
+        QJsonArray rackIds;
+
+        for (const QString& rackId : sprite.eventRackIds)
+            rackIds.append(rackId);
+
+        object["event_rack_ids"] = rackIds;
+        spriteArray.append(object);
+    }
+
+    root["sprites"] = spriteArray;
+
+    QJsonArray rackArray;
+
+    for (const SpriteEventRack& rack : eventRacks)
+    {
+        QJsonObject object;
+        object["id"] = rack.id;
+        object["name"] = rack.name;
+        object["event_type"] = rack.eventType;
+        object["trigger_target"] = rack.triggerTarget;
+
+        QJsonArray assignedSprites;
+
+        for (const QString& spriteId : rack.assignedSpriteIds)
+            assignedSprites.append(spriteId);
+
+        object["assigned_sprite_ids"] = assignedSprites;
+
+        QJsonArray blocks;
+
+        for (const VisualBlock& block : rack.blocks)
+            blocks.append(blockToJson(block));
+
+        object["blocks"] = blocks;
+        rackArray.append(object);
+    }
+
+    root["event_racks"] = rackArray;
 
     QSaveFile file(filePath);
 
@@ -276,7 +602,6 @@ bool Project::save(const QString& filePath, QString& error) const
         return false;
     }
 
-    error.clear();
     return true;
 }
 
@@ -295,42 +620,36 @@ bool Project::load(
     }
 
     QJsonParseError parseError;
+
     const QJsonDocument document =
         QJsonDocument::fromJson(file.readAll(), &parseError);
 
-    if (parseError.error != QJsonParseError::NoError
-        || !document.isObject())
+    if (parseError.error != QJsonParseError::NoError ||
+        !document.isObject())
     {
-        error = "Invalid project JSON.";
+        error = "The project file contains invalid JSON.";
         return false;
     }
 
     const QJsonObject root = document.object();
+
     Project loaded;
 
     loaded.name = root["name"].toString("Untitled");
     loaded.description = root["description"].toString();
     loaded.author = root["author"].toString();
     loaded.version = root["version"].toString("1.0");
+
     loaded.resolutionWidth = root["resolution_width"].toInt(20);
     loaded.resolutionHeight = root["resolution_height"].toInt(16);
     loaded.gridSize = root["grid_size"].toInt(20);
     loaded.stepsPerSecond = root["steps_per_second"].toInt(10);
 
-    if (loaded.resolutionWidth <= 0
-        || loaded.resolutionHeight <= 0
-        || loaded.gridSize <= 0
-        || loaded.stepsPerSecond <= 0)
-    {
-        error = "Invalid game properties.";
-        return false;
-    }
+    loaded.assets.clear();
+    loaded.scenes.clear();
 
     for (const QJsonValue& value : root["assets"].toArray())
     {
-        if (!value.isObject())
-            continue;
-
         const QJsonObject object = value.toObject();
 
         ProjectAsset asset;
@@ -340,444 +659,152 @@ bool Project::load(
         asset.path = object["path"].toString();
         asset.format = object["format"].toString();
 
-        if (asset.id.isEmpty()
-            || asset.name.isEmpty()
-            || asset.path.isEmpty()
-            || assetDirectory(asset.type).isEmpty())
-        {
-            error = "Invalid project asset.";
-            return false;
-        }
-
-        loaded.assets.append(asset);
+        if (!asset.id.isEmpty())
+            loaded.assets.append(asset);
     }
 
-    for (const QJsonValue& value : root["sprites"].toArray())
+    for (const QJsonValue& value : root["scenes"].toArray())
     {
-        if (!value.isObject())
-            continue;
+        const QJsonObject object = value.toObject();
 
-        SpriteDefinition sprite;
+        ProjectScene scene;
+        scene.id = object["id"].toString(newId());
+        scene.name = object["name"].toString("Scene");
 
-        if (!spriteFromJson(value.toObject(), sprite, error))
-            return false;
-
-        if (!sprite.imageAssetId.isEmpty())
+        for (const QJsonValue& spriteValue :
+             object["sprites"].toArray())
         {
-            const ProjectAsset* asset =
-                loaded.findAsset(sprite.imageAssetId);
+            const QJsonObject spriteObject = spriteValue.toObject();
 
-            if (!asset || asset->type != "sprite")
-            {
-                error = "Sprite references an invalid image asset.";
-                return false;
-            }
+            SceneSpriteInstance instance;
+            instance.id = spriteObject["id"].toString(newId());
+            instance.spriteId =
+                spriteObject["sprite_id"].toString();
+            instance.x = spriteObject["x"].toInt();
+            instance.y = spriteObject["y"].toInt();
+
+            scene.sprites.append(instance);
         }
 
-        loaded.sprites.append(sprite);
-    }
-
-    const QJsonArray sceneArray = root["scenes"].toArray();
-
-    if (!sceneArray.isEmpty())
-    {
-        loaded.scenes.clear();
-
-        for (const QJsonValue& value : sceneArray)
-        {
-            if (!value.isObject())
-                continue;
-
-            const QJsonObject object = value.toObject();
-
-            ProjectScene scene;
-            scene.id = object["id"].toString();
-            scene.name = object["name"].toString();
-
-            if (scene.id.isEmpty() || scene.name.isEmpty())
-            {
-                error = "Invalid scene.";
-                return false;
-            }
-
-            for (const QJsonValue& instanceValue :
-                 object["sprites"].toArray())
-            {
-                if (!instanceValue.isObject())
-                    continue;
-
-                const QJsonObject instanceObject =
-                    instanceValue.toObject();
-
-                SceneSpriteInstance instance;
-                instance.id = instanceObject["id"].toString();
-                instance.spriteId =
-                    instanceObject["sprite_id"].toString();
-
-                // M3 migration: old instances referenced image assets.
-                if (instance.spriteId.isEmpty())
-                {
-                    const QString oldAssetId =
-                        instanceObject["asset_id"].toString();
-
-                    if (!oldAssetId.isEmpty())
-                    {
-                        SpriteDefinition* migrated = nullptr;
-
-                        for (SpriteDefinition& existing : loaded.sprites)
-                        {
-                            if (existing.imageAssetId == oldAssetId)
-                            {
-                                migrated = &existing;
-                                break;
-                            }
-                        }
-
-                        if (!migrated)
-                        {
-                            const ProjectAsset* asset =
-                                loaded.findAsset(oldAssetId);
-
-                            if (!asset || asset->type != "sprite")
-                            {
-                                error = "Old scene instance references an invalid sprite asset.";
-                                return false;
-                            }
-
-                            loaded.sprites.append(
-                                makeSprite(asset->name, oldAssetId)
-                            );
-
-                            migrated = &loaded.sprites.last();
-                        }
-
-                        instance.spriteId = migrated->id;
-                    }
-                }
-
-                instance.x = instanceObject["x"].toInt();
-                instance.y = instanceObject["y"].toInt();
-
-                if (instance.id.isEmpty()
-                    || !loaded.findSprite(instance.spriteId))
-                {
-                    error = "Invalid scene sprite instance.";
-                    return false;
-                }
-
-                scene.sprites.append(instance);
-            }
-
-            loaded.scenes.append(scene);
-        }
+        loaded.scenes.append(scene);
     }
 
     if (loaded.scenes.isEmpty())
     {
         ProjectScene scene;
-        scene.id = makeId();
+        scene.id = newId();
         scene.name = "Main";
         loaded.scenes.append(scene);
     }
 
+    for (const QJsonValue& value : root["sprites"].toArray())
+    {
+        const QJsonObject object = value.toObject();
+
+        SpriteDefinition sprite;
+        sprite.id = object["id"].toString(newId());
+        sprite.name = object["name"].toString("Sprite");
+        sprite.imageAssetId =
+            object["image_asset_id"].toString();
+
+        for (const QJsonValue& rackId :
+             object["event_rack_ids"].toArray())
+        {
+            sprite.eventRackIds.append(rackId.toString());
+        }
+
+        loaded.sprites.append(sprite);
+    }
+
+    for (const QJsonValue& value : root["event_racks"].toArray())
+    {
+        const QJsonObject object = value.toObject();
+
+        SpriteEventRack rack;
+        rack.id = object["id"].toString(newId());
+        rack.name = object["name"].toString("Event Rack");
+        rack.eventType = object["event_type"].toString("create");
+        rack.triggerTarget = object["trigger_target"].toString();
+
+        for (const QJsonValue& spriteId :
+             object["assigned_sprite_ids"].toArray())
+        {
+            rack.assignedSpriteIds.append(spriteId.toString());
+        }
+
+        for (const QJsonValue& blockValue :
+             object["blocks"].toArray())
+        {
+            rack.blocks.append(blockFromJson(blockValue.toObject()));
+        }
+
+        loaded.eventRacks.append(rack);
+    }
+
+    // Reconcile both sides of rack assignments.
+    for (SpriteDefinition& sprite : loaded.sprites)
+    {
+        for (const QString& rackId : sprite.eventRackIds)
+        {
+            SpriteEventRack* rack = loaded.findEventRack(rackId);
+
+            if (rack && !rack->assignedSpriteIds.contains(sprite.id))
+                rack->assignedSpriteIds.append(sprite.id);
+        }
+    }
+
+    for (SpriteEventRack& rack : loaded.eventRacks)
+    {
+        for (const QString& spriteId : rack.assignedSpriteIds)
+        {
+            SpriteDefinition* sprite = loaded.findSprite(spriteId);
+
+            if (sprite && !sprite->eventRackIds.contains(rack.id))
+                sprite->eventRackIds.append(rack.id);
+        }
+    }
+
+    // M3 scenes stored asset IDs directly. Convert matching asset IDs
+    // to sprite definitions when possible for older project files.
+    for (ProjectScene& scene : loaded.scenes)
+    {
+        for (SceneSpriteInstance& instance : scene.sprites)
+        {
+            if (loaded.findSprite(instance.spriteId))
+                continue;
+
+            const ProjectAsset* oldAsset =
+                loaded.findAsset(instance.spriteId);
+
+            if (!oldAsset || oldAsset->type != "sprite")
+                continue;
+
+            SpriteDefinition* converted = nullptr;
+
+            for (SpriteDefinition& sprite : loaded.sprites)
+            {
+                if (sprite.imageAssetId == oldAsset->id)
+                {
+                    converted = &sprite;
+                    break;
+                }
+            }
+
+            if (!converted)
+            {
+                SpriteDefinition sprite;
+                sprite.id = newId();
+                sprite.name = oldAsset->name;
+                sprite.imageAssetId = oldAsset->id;
+
+                loaded.sprites.append(sprite);
+                converted = &loaded.sprites.last();
+            }
+
+            instance.spriteId = converted->id;
+        }
+    }
+
     project = loaded;
-    error.clear();
     return true;
-}
-
-bool Project::importAsset(
-    const QString& projectFilePath,
-    const QString& sourcePath,
-    const QString& assetType,
-    QString& error
-)
-{
-    const QString relativeDirectory = assetDirectory(assetType);
-
-    if (relativeDirectory.isEmpty())
-    {
-        error = "Unknown asset type.";
-        return false;
-    }
-
-    const QFileInfo source(sourcePath);
-
-    if (!source.exists() || !source.isFile()
-        || !supportedAsset(assetType, source.suffix()))
-    {
-        error = "Unsupported or missing asset file.";
-        return false;
-    }
-
-    QDir projectDirectory(QFileInfo(projectFilePath).absolutePath());
-
-    if (!projectDirectory.mkpath(relativeDirectory))
-    {
-        error = "Could not create asset directory.";
-        return false;
-    }
-
-    const QString baseName = source.completeBaseName();
-    const QString extension = source.suffix().toLower();
-
-    QString fileName = source.fileName();
-    QString destination =
-        projectDirectory.filePath(relativeDirectory + "/" + fileName);
-
-    int number = 2;
-
-    while (QFileInfo::exists(destination))
-    {
-        fileName = baseName + "_" + QString::number(number++)
-            + "." + extension;
-
-        destination =
-            projectDirectory.filePath(relativeDirectory + "/" + fileName);
-    }
-
-    if (!QFile::copy(sourcePath, destination))
-    {
-        error = "Could not copy asset.";
-        return false;
-    }
-
-    ProjectAsset asset;
-    asset.id = makeId();
-    asset.name = baseName;
-    asset.type = assetType;
-    asset.path = relativeDirectory + "/" + fileName;
-    asset.format = extension;
-
-    assets.append(asset);
-
-    error.clear();
-    return true;
-}
-
-bool Project::removeAsset(
-    const QString& projectFilePath,
-    const QString& assetId,
-    QString& error
-)
-{
-    for (const SpriteDefinition& sprite : sprites)
-    {
-        if (sprite.imageAssetId == assetId)
-        {
-            error = "This image is assigned to a sprite.";
-            return false;
-        }
-    }
-
-    for (int i = 0; i < assets.size(); ++i)
-    {
-        if (assets[i].id != assetId)
-            continue;
-
-        const QString path =
-            QDir(QFileInfo(projectFilePath).absolutePath())
-                .filePath(assets[i].path);
-
-        if (QFileInfo::exists(path) && !QFile::remove(path))
-        {
-            error = "Could not delete asset file.";
-            return false;
-        }
-
-        assets.removeAt(i);
-        error.clear();
-        return true;
-    }
-
-    error = "Asset not found.";
-    return false;
-}
-
-SpriteDefinition* Project::createSprite(const QString& name)
-{
-    const QString cleanName = name.trimmed();
-
-    if (cleanName.isEmpty())
-        return nullptr;
-
-    for (const SpriteDefinition& sprite : sprites)
-    {
-        if (sprite.name.compare(cleanName, Qt::CaseInsensitive) == 0)
-            return nullptr;
-    }
-
-    sprites.append(makeSprite(cleanName));
-    return &sprites.last();
-}
-
-bool Project::removeSprite(const QString& spriteId)
-{
-    for (const ProjectScene& scene : scenes)
-    {
-        for (const SceneSpriteInstance& instance : scene.sprites)
-        {
-            if (instance.spriteId == spriteId)
-                return false;
-        }
-    }
-
-    for (int i = 0; i < sprites.size(); ++i)
-    {
-        if (sprites[i].id == spriteId)
-        {
-            sprites.removeAt(i);
-            return true;
-        }
-    }
-
-    return false;
-}
-
-SpriteDefinition* Project::findSprite(const QString& spriteId)
-{
-    for (SpriteDefinition& sprite : sprites)
-        if (sprite.id == spriteId)
-            return &sprite;
-
-    return nullptr;
-}
-
-const SpriteDefinition* Project::findSprite(
-    const QString& spriteId
-) const
-{
-    for (const SpriteDefinition& sprite : sprites)
-        if (sprite.id == spriteId)
-            return &sprite;
-
-    return nullptr;
-}
-
-SpriteEventRack* Project::findEventRack(
-    const QString& spriteId,
-    const QString& eventType
-)
-{
-    SpriteDefinition* sprite = findSprite(spriteId);
-
-    if (!sprite)
-        return nullptr;
-
-    for (SpriteEventRack& rack : sprite->eventRacks)
-        if (rack.eventType == eventType)
-            return &rack;
-
-    return nullptr;
-}
-
-VisualBlock* Project::findBlock(
-    const QString& spriteId,
-    const QString& eventType,
-    const QString& blockId
-)
-{
-    SpriteEventRack* rack = findEventRack(spriteId, eventType);
-
-    if (!rack)
-        return nullptr;
-
-    for (VisualBlock& block : rack->blocks)
-        if (block.id == blockId)
-            return &block;
-
-    return nullptr;
-}
-
-bool Project::addBlock(
-    const QString& spriteId,
-    const QString& eventType,
-    const QString& blockType,
-    const QJsonObject& parameters
-)
-{
-    if (!actions().contains(blockType))
-        return false;
-
-    SpriteEventRack* rack = findEventRack(spriteId, eventType);
-
-    if (!rack)
-        return false;
-
-    VisualBlock block;
-    block.id = makeId();
-    block.type = blockType;
-    block.parameters = parameters;
-
-    rack->blocks.append(block);
-    return true;
-}
-
-bool Project::removeBlock(
-    const QString& spriteId,
-    const QString& eventType,
-    const QString& blockId
-)
-{
-    SpriteEventRack* rack = findEventRack(spriteId, eventType);
-
-    if (!rack)
-        return false;
-
-    for (int i = 0; i < rack->blocks.size(); ++i)
-    {
-        if (rack->blocks[i].id == blockId)
-        {
-            rack->blocks.removeAt(i);
-            return true;
-        }
-    }
-
-    return false;
-}
-
-bool Project::moveBlock(
-    const QString& spriteId,
-    const QString& eventType,
-    const QString& blockId,
-    int direction
-)
-{
-    SpriteEventRack* rack = findEventRack(spriteId, eventType);
-
-    if (!rack || direction == 0)
-        return false;
-
-    for (int i = 0; i < rack->blocks.size(); ++i)
-    {
-        if (rack->blocks[i].id != blockId)
-            continue;
-
-        const int target = i + (direction < 0 ? -1 : 1);
-
-        if (target < 0 || target >= rack->blocks.size())
-            return false;
-
-        rack->blocks.swapItemsAt(i, target);
-        return true;
-    }
-
-    return false;
-}
-
-ProjectScene* Project::findScene(const QString& sceneId)
-{
-    for (ProjectScene& scene : scenes)
-        if (scene.id == sceneId)
-            return &scene;
-
-    return nullptr;
-}
-
-const ProjectAsset* Project::findAsset(const QString& assetId) const
-{
-    for (const ProjectAsset& asset : assets)
-        if (asset.id == assetId)
-            return &asset;
-
-    return nullptr;
 }
