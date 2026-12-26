@@ -1,4 +1,3 @@
-
 #include "scenecanvas.h"
 
 #include <QDir>
@@ -24,24 +23,29 @@ void SceneCanvas::setProject(
 {
     project = newProject;
     projectFilePath = filePath;
+
     selectedId.clear();
-    placementAssetId.clear();
+    placementSpriteId.clear();
+
     update();
 }
 
 void SceneCanvas::setScene(const QString& id)
 {
     sceneId = id;
+
     selectedId.clear();
-    placementAssetId.clear();
+    placementSpriteId.clear();
+
     update();
     emit selectionChanged();
 }
 
-void SceneCanvas::setPlacementAsset(const QString& assetId)
+void SceneCanvas::setPlacementSprite(const QString& spriteId)
 {
-    placementAssetId = assetId;
+    placementSpriteId = spriteId;
     selectedId.clear();
+
     setFocus();
     update();
 }
@@ -56,8 +60,11 @@ QRect SceneCanvas::canvasRect() const
     if (!project)
         return {};
 
-    const int width = project->resolutionWidth * project->gridSize;
-    const int height = project->resolutionHeight * project->gridSize;
+    const int width =
+        project->resolutionWidth * project->gridSize;
+
+    const int height =
+        project->resolutionHeight * project->gridSize;
 
     return QRect(
         (this->width() - width) / 2,
@@ -67,7 +74,9 @@ QRect SceneCanvas::canvasRect() const
     );
 }
 
-QString SceneCanvas::absoluteAssetPath(const QString& assetId) const
+QString SceneCanvas::absoluteAssetPath(
+    const QString& assetId
+) const
 {
     if (!project)
         return {};
@@ -82,56 +91,75 @@ QString SceneCanvas::absoluteAssetPath(const QString& assetId) const
 }
 
 QRect SceneCanvas::spriteRect(
-    const SceneSpriteInstance& sprite
+    const SceneSpriteInstance& instance
 ) const
 {
     if (!project)
         return {};
 
-    const ProjectAsset* asset = project->findAsset(sprite.assetId);
+    const SpriteDefinition* sprite =
+        project->findSprite(instance.spriteId);
 
-    if (!asset)
+    if (!sprite)
         return {};
 
-    QPixmap pixmap(absoluteAssetPath(sprite.assetId));
+    const QRect area = canvasRect();
 
-    if (pixmap.isNull())
-        return {};
+    const int cellSize = project->gridSize;
 
-    const QRect canvas = canvasRect();
+    int width = cellSize;
+    int height = cellSize;
+
+    if (!sprite->imageAssetId.isEmpty())
+    {
+        const QPixmap pixmap(
+            absoluteAssetPath(sprite->imageAssetId)
+        );
+
+        if (!pixmap.isNull())
+        {
+            width = pixmap.width();
+            height = pixmap.height();
+        }
+    }
 
     return QRect(
-        canvas.left() + sprite.x * project->gridSize,
-        canvas.top() + sprite.y * project->gridSize,
-        pixmap.width(),
-        pixmap.height()
+        area.left() + instance.x * cellSize,
+        area.top() + instance.y * cellSize,
+        width,
+        height
     );
 }
 
-SceneSpriteInstance* SceneCanvas::findInstance(const QString& id)
+SceneSpriteInstance* SceneCanvas::findInstance(
+    const QString& id
+)
 {
-    ProjectScene* scene = project ? project->findScene(sceneId) : nullptr;
+    ProjectScene* scene =
+        project ? project->findScene(sceneId) : nullptr;
 
     if (!scene)
         return nullptr;
 
-    for (SceneSpriteInstance& sprite : scene->sprites)
+    for (SceneSpriteInstance& instance : scene->sprites)
     {
-        if (sprite.id == id)
-            return &sprite;
+        if (instance.id == id)
+            return &instance;
     }
 
     return nullptr;
 }
 
-SceneSpriteInstance* SceneCanvas::instanceAt(const QPoint& position)
+SceneSpriteInstance* SceneCanvas::instanceAt(
+    const QPoint& position
+)
 {
-    ProjectScene* scene = project ? project->findScene(sceneId) : nullptr;
+    ProjectScene* scene =
+        project ? project->findScene(sceneId) : nullptr;
 
     if (!scene)
         return nullptr;
 
-    // Later instances are drawn on top, so check them first.
     for (int i = scene->sprites.size() - 1; i >= 0; --i)
     {
         if (spriteRect(scene->sprites[i]).contains(position))
@@ -144,11 +172,17 @@ SceneSpriteInstance* SceneCanvas::instanceAt(const QPoint& position)
 void SceneCanvas::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);
+
     painter.fillRect(rect(), QColor("#808080"));
 
     if (!project)
     {
-        painter.drawText(rect(), Qt::AlignCenter, "No project loaded");
+        painter.drawText(
+            rect(),
+            Qt::AlignCenter,
+            "No project loaded"
+        );
+
         return;
     }
 
@@ -165,50 +199,102 @@ void SceneCanvas::drawCanvas(QPainter& painter)
     const QRect area = canvasRect();
 
     painter.fillRect(area, Qt::white);
+
     painter.setPen(QPen(QColor("#C0C0C0"), 1));
 
     for (int x = 0; x <= project->resolutionWidth; ++x)
     {
         const int px = area.left() + x * project->gridSize;
-        painter.drawLine(px, area.top(), px, area.bottom());
+
+        painter.drawLine(
+            px,
+            area.top(),
+            px,
+            area.bottom()
+        );
     }
 
     for (int y = 0; y <= project->resolutionHeight; ++y)
     {
         const int py = area.top() + y * project->gridSize;
-        painter.drawLine(area.left(), py, area.right(), py);
+
+        painter.drawLine(
+            area.left(),
+            py,
+            area.right(),
+            py
+        );
     }
 
-    for (const SceneSpriteInstance& sprite : scene->sprites)
+    for (const SceneSpriteInstance& instance : scene->sprites)
     {
-        QPixmap pixmap(absoluteAssetPath(sprite.assetId));
+        const SpriteDefinition* sprite =
+            project->findSprite(instance.spriteId);
 
-        if (pixmap.isNull())
+        if (!sprite)
             continue;
 
-        const QRect destination = spriteRect(sprite);
+        const QRect destination = spriteRect(instance);
 
-        painter.drawPixmap(destination.topLeft(), pixmap);
-
-        if (sprite.id == selectedId)
+        if (!sprite->imageAssetId.isEmpty())
         {
-            painter.setPen(QPen(Qt::blue, 2, Qt::DashLine));
+            const QPixmap pixmap(
+                absoluteAssetPath(sprite->imageAssetId)
+            );
+
+            if (!pixmap.isNull())
+                painter.drawPixmap(destination.topLeft(), pixmap);
+        }
+        else
+        {
+            // Editor-only representation of an invisible sprite.
+            painter.fillRect(
+                destination,
+                QColor(0, 0, 128, 35)
+            );
+
+            painter.setPen(QPen(QColor("#000080"), 1, Qt::DashLine));
+            painter.drawRect(destination);
+
+            painter.setPen(QColor("#000080"));
+            painter.drawText(
+                destination,
+                Qt::AlignCenter,
+                sprite->name.left(10)
+            );
+        }
+
+        if (instance.id == selectedId)
+        {
+            painter.setPen(
+                QPen(QColor("#0000FF"), 2, Qt::DashLine)
+            );
+
             painter.setBrush(Qt::NoBrush);
-            painter.drawRect(destination.adjusted(-2, -2, 2, 2));
+
+            painter.drawRect(
+                destination.adjusted(-2, -2, 2, 2)
+            );
         }
     }
 
-    if (!placementAssetId.isEmpty())
+    if (!placementSpriteId.isEmpty())
     {
-        painter.setPen(QPen(Qt::blue, 1, Qt::DashLine));
+        painter.setPen(QColor("#000080"));
+
         painter.drawText(
-            QRect(area.left(), area.bottom() + 8, area.width(), 24),
+            QRect(
+                area.left(),
+                area.bottom() + 8,
+                area.width(),
+                24
+            ),
             Qt::AlignLeft,
             "Placement mode: click a grid cell to place the selected sprite."
         );
     }
 
-    painter.setPen(QPen(Qt::black, 1));
+    painter.setPen(Qt::black);
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(area);
 }
@@ -229,33 +315,38 @@ void SceneCanvas::mousePressEvent(QMouseEvent* event)
     if (!area.contains(position))
         return;
 
-    if (!placementAssetId.isEmpty())
+    if (!placementSpriteId.isEmpty())
     {
-        const ProjectAsset* asset = project->findAsset(placementAssetId);
-
-        if (!asset || asset->type != "sprite")
+        if (!project->findSprite(placementSpriteId))
             return;
 
-        const int x = (position.x() - area.left()) / project->gridSize;
-        const int y = (position.y() - area.top()) / project->gridSize;
+        const int x =
+            (position.x() - area.left()) / project->gridSize;
+
+        const int y =
+            (position.y() - area.top()) / project->gridSize;
 
         if (x < 0 || y < 0
             || x >= project->resolutionWidth
             || y >= project->resolutionHeight)
+        {
             return;
+        }
 
         SceneSpriteInstance instance;
+
         instance.id = QUuid::createUuid().toString(
             QUuid::WithoutBraces
         );
-        instance.assetId = placementAssetId;
+
+        instance.spriteId = placementSpriteId;
         instance.x = x;
         instance.y = y;
 
         scene->sprites.append(instance);
 
         selectedId = instance.id;
-        placementAssetId.clear();
+        placementSpriteId.clear();
 
         emit sceneModified();
         emit selectionChanged();
@@ -264,22 +355,24 @@ void SceneCanvas::mousePressEvent(QMouseEvent* event)
         return;
     }
 
-    SceneSpriteInstance* sprite = instanceAt(position);
+    SceneSpriteInstance* instance = instanceAt(position);
 
-    if (!sprite)
+    if (!instance)
     {
         selectedId.clear();
+
         emit selectionChanged();
         update();
+
         return;
     }
 
-    selectedId = sprite->id;
+    selectedId = instance->id;
+
     dragging = true;
     dragChanged = false;
 
-    const QRect spriteArea = spriteRect(*sprite);
-    dragOffset = position - spriteArea.topLeft();
+    dragOffset = position - spriteRect(*instance).topLeft();
 
     emit selectionChanged();
     update();
@@ -290,24 +383,30 @@ void SceneCanvas::mouseMoveEvent(QMouseEvent* event)
     if (!dragging || !project)
         return;
 
-    SceneSpriteInstance* sprite = findInstance(selectedId);
+    SceneSpriteInstance* instance = findInstance(selectedId);
 
-    if (!sprite)
+    if (!instance)
         return;
 
     const QRect area = canvasRect();
-    const QPoint desiredPosition = event->pos() - dragOffset;
 
-    int x = (desiredPosition.x() - area.left()) / project->gridSize;
-    int y = (desiredPosition.y() - area.top()) / project->gridSize;
+    const QPoint desiredPosition =
+        event->pos() - dragOffset;
+
+    int x = (desiredPosition.x() - area.left())
+        / project->gridSize;
+
+    int y = (desiredPosition.y() - area.top())
+        / project->gridSize;
 
     x = qBound(0, x, project->resolutionWidth - 1);
     y = qBound(0, y, project->resolutionHeight - 1);
 
-    if (sprite->x != x || sprite->y != y)
+    if (instance->x != x || instance->y != y)
     {
-        sprite->x = x;
-        sprite->y = y;
+        instance->x = x;
+        instance->y = y;
+
         dragChanged = true;
         update();
     }
@@ -327,7 +426,8 @@ void SceneCanvas::mouseReleaseEvent(QMouseEvent* event)
 
 void SceneCanvas::deleteSelectedInstance()
 {
-    ProjectScene* scene = project ? project->findScene(sceneId) : nullptr;
+    ProjectScene* scene =
+        project ? project->findScene(sceneId) : nullptr;
 
     if (!scene || selectedId.isEmpty())
         return;
@@ -337,6 +437,7 @@ void SceneCanvas::deleteSelectedInstance()
         if (scene->sprites[i].id == selectedId)
         {
             scene->sprites.removeAt(i);
+
             selectedId.clear();
 
             emit sceneModified();
