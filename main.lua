@@ -497,13 +497,13 @@ local notificationTimer = 0
 local scroll = 0
 
 local assetCategory = "sprites"
-local assets = {}
+local  = {}
 local selectedAsset = nil
 local assetPreview = nil
 local soundPreview = nil
 local assetEnumeration = nil
 
-local assetScroll = 0
+local croll = 0
 
 local colors = {
     background = {0.72, 0.72, 0.72},
@@ -800,6 +800,308 @@ local function refreshProjects()
             end
         end
     end
+end
+
+
+-- =========================================================
+-- PROJECT MANAGEMENT
+-- =========================================================
+
+local function createProject()
+    local name = sanitizeName(fields.name or "")
+    local parent = normalizePath(fields.directory or "")
+
+    if name == "" then
+        notify("Enter a valid project name.")
+        return
+    end
+
+    if parent == "" or not directoryExists(parent) then
+        notify("Choose a valid project parent directory.")
+        return
+    end
+
+    local path = joinPath(parent, name)
+
+    if pathExists(path) then
+        notify("A folder with that project name already exists.")
+        return
+    end
+
+    if not makeDirectory(path) then
+        notify("Could not create project directory.")
+        return
+    end
+
+    local folders = {
+        joinPath(path, "assets"),
+        joinPath(joinPath(path, "assets"), "sprites"),
+        joinPath(joinPath(path, "assets"), "backgrounds"),
+        joinPath(joinPath(path, "assets"), "sounds"),
+        joinPath(path, "scenes"),
+        joinPath(path, "scripts"),
+        joinPath(path, "data")
+    }
+
+    for _, folder in ipairs(folders) do
+        if not makeDirectory(folder) then
+            notify("Could not create project folders.")
+            return
+        end
+    end
+
+    project = {
+        name = name,
+        author = fields.author or "",
+        description = fields.description or "",
+        version = fields.version ~= "" and fields.version or "1.0.0",
+        path = path,
+        gridWidth = 20,
+        gridHeight = 16,
+        stepsPerSecond = 10
+    }
+
+    if not saveProject(false) then
+        project = nil
+        return
+    end
+
+    rememberProject(path)
+    refreshProjects()
+
+    modal = nil
+    activeField = nil
+    screen = "editor"
+
+    notify("Project created successfully.")
+end
+
+local function loadProjectFromFile(path)
+    local content, err = readFile(path)
+
+    if not content then
+        notify(err or "Could not open project file.")
+        return false
+    end
+
+    local loaded, parseError = parseProject(content)
+
+    if not loaded then
+        notify(parseError or "Invalid project file.")
+        return false
+    end
+
+    local normalizedFile = normalizePath(path)
+    local parent = normalizedFile:match("^(.*)\\[^\\]+$")
+
+    if not parent or not directoryExists(parent) then
+        notify("Could not locate the project directory.")
+        return false
+    end
+
+    loaded.path = normalizePath(parent)
+
+    if not directoryExists(joinPath(loaded.path, "assets")) then
+        notify("Project assets directory is missing.")
+        return false
+    end
+
+    project = loaded
+
+    rememberProject(project.path)
+    refreshProjects()
+
+    modal = nil
+    activeField = nil
+    screen = "editor"
+
+    notify("Project opened successfully.")
+    return true
+end
+
+local function loadProject()
+    local path = selectFile(
+        "Open Sao Visual Project",
+        "Sao Visual Project\0*.svproj\0All Files\0*.*\0\0"
+    )
+
+    if path then
+        loadProjectFromFile(path)
+    end
+end
+
+-- =========================================================
+-- ASSET MANAGEMENT
+-- =========================================================
+
+local function selectAsset(filename)
+    if not project or not filename then
+        return
+    end
+
+    selectedAsset = filename
+    assetPreview = nil
+
+    if soundPreview then
+        soundPreview:stop()
+        soundPreview = nil
+    end
+
+    local path = joinPath(assetDirectory(assetCategory), filename)
+    local content, err = readFile(path)
+
+    if not content then
+        notify(err or "Could not read asset.")
+        return
+    end
+
+    local fileData = love.filesystem.newFileData(content, filename)
+
+    if assetCategory == "sounds" then
+        local success, result = pcall(
+            love.audio.newSource,
+            fileData,
+            "static"
+        )
+
+        if success then
+            soundPreview = result
+        else
+            notify("Could not preview audio file.")
+        end
+
+    elseif not filename:lower():match("%.gif$") then
+        local success, result = pcall(function()
+            return love.graphics.newImage(fileData)
+        end)
+
+        if success then
+            assetPreview = result
+        else
+            notify("Could not preview image.")
+        end
+    end
+end
+
+local function importAsset()
+    if not project then
+        return
+    end
+
+    local category = categories[assetCategory]
+
+    local source = selectFile(
+        "Import " .. category.label,
+        category.filter
+    )
+
+    if not source then
+        return
+    end
+
+    local filename = source:match("[^\\]+$")
+
+    if not filename then
+        notify("Invalid source filename.")
+        return
+    end
+
+    local destination = joinPath(
+        assetDirectory(assetCategory),
+        filename
+    )
+
+    if pathExists(destination) then
+        notify("An asset with that filename already exists.")
+        return
+    end
+
+    if not copyFile(source, destination) then
+        notify("Could not import asset.")
+        return
+    end
+
+    refreshAssets()
+    notify("Asset imported successfully.")
+end
+
+local function renameAsset()
+    if not selectedAsset then
+        notify("Select an asset first.")
+        return
+    end
+
+    local name = selectedAsset:match("^(.*)%.[^%.]+$")
+
+    fields.rename = name or selectedAsset
+    activeField = "rename"
+    modal = "rename"
+end
+
+local function confirmRename()
+    if not selectedAsset then
+        modal = nil
+        return
+    end
+
+    local newName = sanitizeName(fields.rename or "")
+
+    if newName == "" then
+        notify("Enter a valid filename.")
+        return
+    end
+
+    local extension = selectedAsset:match("(%.[^%.]+)$") or ""
+
+    if newName:lower():sub(-#extension) ~= extension:lower() then
+        newName = newName .. extension
+    end
+
+    local directory = assetDirectory(assetCategory)
+    local oldPath = joinPath(directory, selectedAsset)
+    local newPath = joinPath(directory, newName)
+
+    if newName == selectedAsset then
+        modal = nil
+        activeField = nil
+        return
+    end
+
+    if pathExists(newPath) then
+        notify("An asset with that filename already exists.")
+        return
+    end
+
+    if not moveFile(oldPath, newPath) then
+        notify("Could not rename asset.")
+        return
+    end
+
+    modal = nil
+    activeField = nil
+
+    refreshAssets()
+    notify("Asset renamed successfully.")
+end
+
+local function deleteAsset()
+    if not selectedAsset then
+        notify("Select an asset first.")
+        return
+    end
+
+    local path = joinPath(
+        assetDirectory(assetCategory),
+        selectedAsset
+    )
+
+    if not deleteFile(path) then
+        notify("Could not delete asset.")
+        return
+    end
+
+    refreshAssets()
+    notify("Asset deleted successfully.")
 end
 
 -- =========================================================
