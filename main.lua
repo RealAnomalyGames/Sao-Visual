@@ -6,6 +6,7 @@ local PROJECT_EXTENSION = ".svproj"
 local ffi = require("ffi")
 
 ffi.cdef[[
+typedef unsigned short WCHAR;
 typedef unsigned short WORD;
 typedef unsigned long DWORD;
 typedef int BOOL;
@@ -18,7 +19,6 @@ typedef WCHAR* LPWSTR;
 typedef long LONG;
 typedef long long LPARAM;
 typedef unsigned int UINT;
-typedef unsigned short WCHAR;
 
 typedef struct {
     DWORD lStructSize;
