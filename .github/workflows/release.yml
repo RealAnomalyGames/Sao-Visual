@@ -30,13 +30,23 @@ jobs:
       - name: Prepare build directory
         shell: pwsh
         run: New-Item -ItemType Directory -Force build
-
+      
       - name: Compile Sao Visual
         shell: pwsh
         run: |
           wcl386 -q -bt=nt -l=nt_win -bw -3s `
-            -fe=build\SaoVisual.exe `
+            -fo=build\main.obj `
             src\main.cpp
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "C++ compilation failed."
+          }
+
+          wlink system nt_win name build\SaoVisual.exe file build\main.obj
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Linking failed."
+          }
 
           if (!(Test-Path "build\SaoVisual.exe")) {
             throw "SaoVisual.exe was not generated."
