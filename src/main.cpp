@@ -41,8 +41,8 @@ int WINAPI WinMain(
     g_project.height = 16;
     g_project.gridSize = 20;
     g_project.stepsPerSecond = 10;
-    g_project.loaded = FALSE;
-    g_project.dirty = FALSE;
+    g_project.selectedScene = -1;
+    g_project.selectedObject = -1;
 
     memset(&wc, 0, sizeof(wc));
 
@@ -73,8 +73,8 @@ int WINAPI WinMain(
         WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT,
         CW_USEDEFAULT,
-        950,
-        650,
+        1100,
+        720,
         NULL,
         NULL,
         hInstance,
@@ -124,7 +124,14 @@ LRESULT CALLBACK WindowProcedure(
             CreateApplicationMenu(hwnd);
             CreateToolbar(hwnd);
             CreateWorkspace(hwnd);
+
+            CreateSceneEditor(hwnd);
+            CreateObjectEditor(hwnd);
+
             UpdateLayout(hwnd);
+            RefreshWorkspace();
+            RefreshSceneEditor();
+            RefreshObjectEditor();
 
             SetStatus("Ready - No project loaded");
 
@@ -139,16 +146,28 @@ LRESULT CALLBACK WindowProcedure(
 
         case WM_COMMAND:
         {
-            switch (LOWORD(wParam))
+            int id;
+            int notification;
+
+            id = LOWORD(wParam);
+            notification = HIWORD(wParam);
+
+            switch (id)
             {
                 case ID_FILE_NEW:
                 case ID_TOOL_NEW:
                     NewProject(hwnd);
+                    RefreshSceneEditor();
+                    RefreshObjectEditor();
                     return 0;
 
                 case ID_FILE_OPEN:
                 case ID_TOOL_OPEN:
-                    OpenProject(hwnd);
+                    if (OpenProject(hwnd))
+                    {
+                        RefreshSceneEditor();
+                        RefreshObjectEditor();
+                    }
                     return 0;
 
                 case ID_FILE_SAVE:
@@ -171,18 +190,74 @@ LRESULT CALLBACK WindowProcedure(
                 case ID_ASSET_IMPORT:
                 case ID_TOOL_IMPORT:
                     ImportAsset(hwnd);
+                    RefreshObjectEditor();
                     return 0;
 
                 case ID_ASSET_REMOVE:
                     RemoveSelectedAsset(hwnd);
+                    RefreshObjectEditor();
+                    return 0;
+
+                case ID_SCENE_NEW:
+                case ID_SCENE_NEW_BTN:
+                    CreateScene(hwnd);
+                    return 0;
+
+                case ID_SCENE_RENAME:
+                    RenameScene(hwnd);
+                    return 0;
+
+                case ID_SCENE_DELETE:
+                case ID_SCENE_DEL_BTN:
+                    DeleteScene(hwnd);
+                    return 0;
+
+                case ID_SCENE_OPEN:
+                    OpenScene(hwnd);
+                    return 0;
+
+                case ID_SCENE_BG:
+                case ID_SCENE_BG_BTN:
+                    AssignSceneBackground(hwnd);
+                    return 0;
+
+                case ID_OBJECT_NEW:
+                case ID_OBJECT_CREATE:
+                    CreateObject(hwnd);
+                    return 0;
+
+                case ID_OBJECT_RENAME:
+                    RenameObject(hwnd);
+                    return 0;
+
+                case ID_OBJECT_DELETE:
+                case ID_OBJECT_DELETE:
+                    DeleteObject(hwnd);
+                    return 0;
+
+                case ID_OBJECT_EDIT:
+                case ID_OBJECT_LIST:
+                    if (notification == LBN_SELCHANGE)
+                        EditObject(hwnd);
+                    return 0;
+
+                case ID_OBJECT_APPLY:
+                    AssignObjectSprite(hwnd);
+                    RenameObject(hwnd);
+                    return 0;
+
+                case ID_ASSET_TYPE:
+                    if (notification == CBN_SELCHANGE)
+                        RefreshWorkspace();
+                    return 0;
+
+                case ID_SCENE_LIST:
+                    if (notification == LBN_SELCHANGE)
+                        OpenScene(hwnd);
                     return 0;
 
                 case ID_HELP_ABOUT:
                     ShowAbout(hwnd);
-                    return 0;
-
-                case ID_ASSET_TYPE:
-                    RefreshWorkspace();
                     return 0;
             }
 
@@ -193,7 +268,9 @@ LRESULT CALLBACK WindowProcedure(
         {
             if (g_project.dirty)
             {
-                int result = MessageBoxA(
+                int result;
+
+                result = MessageBoxA(
                     hwnd,
                     "This project has unsaved changes.\n\n"
                     "Do you want to save before exiting?",
