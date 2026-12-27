@@ -34,14 +34,20 @@ jobs:
       - name: Compile Sao Visual
         shell: pwsh
         run: |
-          wcl386 -q -bt=nt -l=nt_win -bw -3s `
-            -fo=build\main.obj `
-            src\main.cpp
+          New-Item -ItemType Directory -Force build | Out-Null
+
+          # Compile C++ source into an object file.
+          wpp386 -q -bt=nt -3s -fo=build\ src\main.cpp
 
           if ($LASTEXITCODE -ne 0) {
             throw "C++ compilation failed."
           }
 
+          if (!(Test-Path "build\main.obj")) {
+            throw "main.obj was not generated."
+          }
+
+          # Link the Windows executable.
           wlink system nt_win name build\SaoVisual.exe file build\main.obj
 
           if ($LASTEXITCODE -ne 0) {
