@@ -1,80 +1,53 @@
-name: Sao Visual Release
+
+name: Sao Visual Build and Release
 
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Release tag (example: v1.0.0)"
+      release_tag:
+        description: "GitHub Release tag"
         required: true
-        type: string
+        default: "v0.1.0"
 
 permissions:
   contents: write
 
 jobs:
   build:
-    name: Build Sao Visual (Windows x64)
+    name: Build Sao Visual (32-bit)
     runs-on: windows-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download LÖVE
+      - name: Setup Open Watcom
+        uses: open-watcom/setup-watcom@v1
+        with:
+          version: "2.0"
+          target: "nt"
+
+      - name: Prepare build directory
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force build
+
+      - name: Compile Sao Visual
         shell: pwsh
         run: |
-          Invoke-WebRequest `
-            -Uri "https://github.com/love2d/love/releases/download/11.5/love-11.5-win64.zip" `
-            -OutFile love.zip
+          wcl386 -q -bt=nt -l=nt_win -bg -3s `
+            -fe=build\SaoVisual.exe `
+            src\main.cpp
 
-          Expand-Archive love.zip -DestinationPath love
-
-      - name: Package game
-        shell: pwsh
-        run: |
-          Compress-Archive `
-            -Path main.lua, conf.lua `
-            -DestinationPath game.love
-
-      - name: Create standalone executable
-        shell: pwsh
-        run: |
-          $loveDir = "love/love-11.5-win64"
-
-          if (!(Test-Path "$loveDir/love.exe")) {
-            throw "LÖVE executable not found."
+          if (!(Test-Path "build\SaoVisual.exe")) {
+            throw "SaoVisual.exe was not generated."
           }
 
-          Copy-Item "$loveDir/love.exe" "./SaoVisual.exe"
-
-          Get-ChildItem $loveDir -File |
-            Where-Object { $_.Name -ne "love.exe" } |
-            Copy-Item -Destination "." -Force
-
-          cmd /c copy /b SaoVisual.exe+game.love SaoVisual.exe
-
-      - name: Package release
-        shell: pwsh
-        run: |
-          Compress-Archive `
-            -Path SaoVisual.exe, *.dll `
-            -DestinationPath SaoVisual-Windows-x64.zip `
-            -Force
-
-      - name: Determine release tag
-        id: tag
-        shell: pwsh
-        run: |
-          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            "tag=${{ inputs.tag }}" >> $env:GITHUB_OUTPUT
-          } else {
-            "tag=${{ github.ref_name }}" >> $env:GITHUB_OUTPUT
-          }
-
-      - name: Create GitHub Release
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.tag.outputs.tag }}
-          name: Sao Visual ${{ steps.tag.outputs.tag }}
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+          name: Sao Visual ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          files: build/SaoVisual.exe
           generate_release_notes: true
-          files: SaoVisual-Windows-x64.zip
+          make_latest: true
