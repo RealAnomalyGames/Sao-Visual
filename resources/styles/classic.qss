@@ -1,0 +1,80 @@
+QMainWindow, QDialog {
+    background-color: #D4D0C8;
+}
+
+QWidget {
+    color: #000000;
+    font-family: Tahoma;
+    font-size: 9pt;
+}
+
+QGroupBox {
+    border: 1px solid #808080;
+    border-top-color: #FFFFFF;
+    border-left-color: #FFFFFF;
+    margin-top: 12px;
+    padding: 10px;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 8px;
+    padding: 0 4px;
+}
+
+QPushButton {
+    background-color: #D4D0C8;
+    border: 2px solid;
+    border-top-color: #FFFFFF;
+    border-left-color: #FFFFFF;
+    border-right-color: #404040;
+    border-bottom-color: #404040;
+    padding: 5px 12px;
+    min-height: 22px;
+}
+
+QPushButton:pressed {
+    border-top-color: #404040;
+    border-left-color: #404040;
+    border-right-color: #FFFFFF;
+    border-bottom-color: #FFFFFF;
+}
+
+QPushButton:disabled {
+    color: #808080;
+}
+
+QLineEdit, QTextEdit, QSpinBox, QListWidget {
+    background-color: #FFFFFF;
+    border: 2px solid;
+    border-top-color: #404040;
+    border-left-color: #404040;
+    border-right-color: #FFFFFF;
+    border-bottom-color: #FFFFFF;
+    padding: 3px;
+    selection-background-color: #000080;
+    selection-color: #FFFFFF;
+}
+
+QMenuBar {
+    background-color: #D4D0C8;
+}
+
+QMenuBar::item:selected, QMenu::item:selected {
+    background-color: #000080;
+    color: #FFFFFF;
+}
+
+QMenu {
+    background-color: #D4D0C8;
+    border: 1px solid #404040;
+}
+
+QStatusBar {
+    background-color: #D4D0C8;
+    border-top: 1px solid #808080;
+}
+
+QLabel {
+    background-color: transparent;
+}
