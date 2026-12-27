@@ -34,7 +34,7 @@ jobs:
       - name: Compile Sao Visual
         shell: pwsh
         run: |
-          wcl386 -q -bt=nt -l=nt_win -bg -3s `
+          wcl386 -q -bt=nt -l=nt_win -bw -3s `
             -fe=build\SaoVisual.exe `
             src\main.cpp
 
