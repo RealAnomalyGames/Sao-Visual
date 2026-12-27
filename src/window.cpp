@@ -5,57 +5,33 @@
 
 void CreateToolbar(HWND hwnd)
 {
-    HWND button;
-
-    button = CreateWindowExA(
-        0,
-        "BUTTON",
-        "New",
+    CreateWindowExA(
+        0, "BUTTON", "New",
         WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
         0, 0, 70, 28,
-        hwnd,
-        (HMENU)ID_TOOL_NEW,
-        g_instance,
-        NULL
+        hwnd, (HMENU)ID_TOOL_NEW, g_instance, NULL
     );
 
-    button = CreateWindowExA(
-        0,
-        "BUTTON",
-        "Open",
+    CreateWindowExA(
+        0, "BUTTON", "Open",
         WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
         0, 0, 70, 28,
-        hwnd,
-        (HMENU)ID_TOOL_OPEN,
-        g_instance,
-        NULL
+        hwnd, (HMENU)ID_TOOL_OPEN, g_instance, NULL
     );
 
-    button = CreateWindowExA(
-        0,
-        "BUTTON",
-        "Save",
+    CreateWindowExA(
+        0, "BUTTON", "Save",
         WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
         0, 0, 70, 28,
-        hwnd,
-        (HMENU)ID_TOOL_SAVE,
-        g_instance,
-        NULL
+        hwnd, (HMENU)ID_TOOL_SAVE, g_instance, NULL
     );
 
-    button = CreateWindowExA(
-        0,
-        "BUTTON",
-        "Import Asset",
+    CreateWindowExA(
+        0, "BUTTON", "Import Asset",
         WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
         0, 0, 105, 28,
-        hwnd,
-        (HMENU)ID_TOOL_IMPORT,
-        g_instance,
-        NULL
+        hwnd, (HMENU)ID_TOOL_IMPORT, g_instance, NULL
     );
-
-    (void)button;
 }
 
 void CreateWorkspace(HWND hwnd)
@@ -76,8 +52,7 @@ void CreateWorkspace(HWND hwnd)
         0,
         "COMBOBOX",
         "",
-        WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST |
-        WS_VSCROLL,
+        WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
         0, 0, 220, 200,
         hwnd,
         (HMENU)ID_ASSET_TYPE,
@@ -85,40 +60,11 @@ void CreateWorkspace(HWND hwnd)
         NULL
     );
 
-    SendMessageA(
-        g_assetType,
-        CB_ADDSTRING,
-        0,
-        (LPARAM)"All Assets"
-    );
-
-    SendMessageA(
-        g_assetType,
-        CB_ADDSTRING,
-        0,
-        (LPARAM)"Sprites"
-    );
-
-    SendMessageA(
-        g_assetType,
-        CB_ADDSTRING,
-        0,
-        (LPARAM)"Backgrounds"
-    );
-
-    SendMessageA(
-        g_assetType,
-        CB_ADDSTRING,
-        0,
-        (LPARAM)"Sounds"
-    );
-
-    SendMessageA(
-        g_assetType,
-        CB_ADDSTRING,
-        0,
-        (LPARAM)"Objects"
-    );
+    SendMessageA(g_assetType, CB_ADDSTRING, 0, (LPARAM)"All Assets");
+    SendMessageA(g_assetType, CB_ADDSTRING, 0, (LPARAM)"Sprites");
+    SendMessageA(g_assetType, CB_ADDSTRING, 0, (LPARAM)"Backgrounds");
+    SendMessageA(g_assetType, CB_ADDSTRING, 0, (LPARAM)"Sounds");
+    SendMessageA(g_assetType, CB_ADDSTRING, 0, (LPARAM)"Objects");
 
     SendMessageA(g_assetType, CB_SETCURSEL, 0, 0);
 
@@ -126,8 +72,7 @@ void CreateWorkspace(HWND hwnd)
         WS_EX_CLIENTEDGE,
         "LISTBOX",
         "",
-        WS_CHILD | WS_VISIBLE | LBS_NOTIFY |
-        LBS_STANDARD | WS_VSCROLL,
+        WS_CHILD | WS_VISIBLE | LBS_NOTIFY | LBS_STANDARD | WS_VSCROLL,
         0, 0, 220, 300,
         hwnd,
         (HMENU)ID_ASSET_LIST,
@@ -154,6 +99,8 @@ void UpdateLayout(HWND hwnd)
     int width;
     int height;
     int panelWidth;
+    HWND child;
+    int x;
 
     GetClientRect(hwnd, &rc);
 
@@ -162,6 +109,9 @@ void UpdateLayout(HWND hwnd)
 
     panelWidth = 250;
 
+    if (width < 650)
+        panelWidth = 180;
+
     if (panelWidth > width - 100)
         panelWidth = width - 100;
 
@@ -169,83 +119,91 @@ void UpdateLayout(HWND hwnd)
         panelWidth = 150;
 
     /* Toolbar */
+    x = 8;
+    child = GetWindow(hwnd, GW_CHILD);
+
+    while (child)
     {
-        HWND child;
-        int x;
+        int id;
+        int buttonWidth;
 
-        x = 8;
+        id = GetDlgCtrlID(child);
+        buttonWidth = 70;
 
-        child = GetWindow(hwnd, GW_CHILD);
+        if (id == ID_TOOL_IMPORT)
+            buttonWidth = 105;
 
-        while (child)
+        if (id == ID_TOOL_NEW ||
+            id == ID_TOOL_OPEN ||
+            id == ID_TOOL_SAVE ||
+            id == ID_TOOL_IMPORT)
         {
-            int id = GetDlgCtrlID(child);
+            MoveWindow(
+                child,
+                x,
+                8,
+                buttonWidth,
+                28,
+                TRUE
+            );
 
-            if (id == ID_TOOL_NEW ||
-                id == ID_TOOL_OPEN ||
-                id == ID_TOOL_SAVE ||
-                id == ID_TOOL_IMPORT)
-            {
-                int buttonWidth = 70;
-
-                if (id == ID_TOOL_IMPORT)
-                    buttonWidth = 105;
-
-                MoveWindow(
-                    child,
-                    x,
-                    8,
-                    buttonWidth,
-                    28,
-                    TRUE
-                );
-
-                x += buttonWidth + 5;
-            }
-
-            child = GetWindow(child, GW_HWNDNEXT);
+            x += buttonWidth + 5;
         }
+
+        child = GetWindow(child, GW_HWNDNEXT);
     }
 
     /* Project information */
-    MoveWindow(
-        g_projectInfo,
-        8,
-        45,
-        panelWidth - 16,
-        145,
-        TRUE
-    );
+    if (g_projectInfo)
+    {
+        MoveWindow(
+            g_projectInfo,
+            8,
+            45,
+            panelWidth - 16,
+            145,
+            TRUE
+        );
+    }
 
     /* Asset filter */
-    MoveWindow(
-        g_assetType,
-        8,
-        200,
-        panelWidth - 16,
-        200,
-        TRUE
-    );
+    if (g_assetType)
+    {
+        MoveWindow(
+            g_assetType,
+            8,
+            200,
+            panelWidth - 16,
+            200,
+            TRUE
+        );
+    }
 
     /* Asset list */
-    MoveWindow(
-        g_assetList,
-        8,
-        230,
-        panelWidth - 16,
-        height - 270,
-        TRUE
-    );
+    if (g_assetList)
+    {
+        MoveWindow(
+            g_assetList,
+            8,
+            230,
+            panelWidth - 16,
+            height - 270,
+            TRUE
+        );
+    }
 
     /* Status bar */
-    MoveWindow(
-        g_status,
-        8,
-        height - 25,
-        width - 16,
-        20,
-        TRUE
-    );
+    if (g_status)
+    {
+        MoveWindow(
+            g_status,
+            8,
+            height - 25,
+            width - 16,
+            20,
+            TRUE
+        );
+    }
 }
 
 void SetStatus(const char *message)
@@ -261,29 +219,33 @@ void RefreshWorkspace(void)
     int i;
     int selectedType;
 
+    if (!g_projectInfo || !g_assetList || !g_assetType)
+        return;
+
     if (!g_project.loaded)
     {
         SetWindowTextA(
             g_projectInfo,
-            "No project loaded.\n\n"
+            "No project loaded.\r\n\r\n"
             "Create a new project or open an existing project."
         );
 
         SendMessageA(g_assetList, LB_RESETCONTENT, 0, 0);
-
         return;
     }
 
     sprintf(
         info,
-        "Project: %s\n\n"
-        "Resolution: %d x %d cells\n"
-        "Pixel Size: %d x %d\n"
-        "Grid Cell: %d x %d\n"
-        "Steps Per Second: %d\n\n"
-        "Author: %s\n"
-        "Version: %s\n\n"
-        "Assets: %d",
+        "Project: %s\r\n\r\n"
+        "Resolution: %d x %d cells\r\n"
+        "Pixel Size: %d x %d\r\n"
+        "Grid Cell: %d x %d\r\n"
+        "Steps Per Second: %d\r\n\r\n"
+        "Author: %s\r\n"
+        "Version: %s\r\n\r\n"
+        "Assets: %d\r\n"
+        "Scenes: %d\r\n"
+        "Objects: %d",
         g_project.name,
         g_project.width,
         g_project.height,
@@ -294,7 +256,9 @@ void RefreshWorkspace(void)
         g_project.stepsPerSecond,
         g_project.author,
         g_project.version,
-        g_project.assetCount
+        g_project.assetCount,
+        g_project.sceneCount,
+        g_project.objectCount
     );
 
     SetWindowTextA(g_projectInfo, info);
@@ -310,25 +274,27 @@ void RefreshWorkspace(void)
 
     for (i = 0; i < g_project.assetCount; i++)
     {
-        BOOL showAsset = FALSE;
+        BOOL showAsset;
+
+        showAsset = FALSE;
 
         if (selectedType == 0)
             showAsset = TRUE;
 
         if (selectedType == 1 &&
-            strcmp(g_project.assets[i].type, "Sprite") == 0)
+            lstrcmpiA(g_project.assets[i].type, "Sprite") == 0)
             showAsset = TRUE;
 
         if (selectedType == 2 &&
-            strcmp(g_project.assets[i].type, "Background") == 0)
+            lstrcmpiA(g_project.assets[i].type, "Background") == 0)
             showAsset = TRUE;
 
         if (selectedType == 3 &&
-            strcmp(g_project.assets[i].type, "Sound") == 0)
+            lstrcmpiA(g_project.assets[i].type, "Sound") == 0)
             showAsset = TRUE;
 
         if (selectedType == 4 &&
-            strcmp(g_project.assets[i].type, "Object") == 0)
+            lstrcmpiA(g_project.assets[i].type, "Object") == 0)
             showAsset = TRUE;
 
         if (showAsset)
