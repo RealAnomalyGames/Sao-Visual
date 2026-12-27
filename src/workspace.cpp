@@ -4,6 +4,14 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Workspace layout */
+#define WORKSPACE_MARGIN 8
+#define INFO_HEIGHT      112
+#define TYPE_HEIGHT      240
+
+static int g_workspaceWidth = 0;
+static int g_workspaceHeight = 0;
+
 static const char *GetFileName(const char *path)
 {
     const char *name;
@@ -74,6 +82,267 @@ static BOOL AssetIsVisible(int index, int selectedType)
         return lstrcmpiA(g_project.assets[index].type, "Object") == 0;
 
     return FALSE;
+}
+
+void CreateWorkspace(HWND hwnd)
+{
+    RECT client;
+    int width;
+    int height;
+
+    GetClientRect(hwnd, &client);
+
+    width = client.right - client.left;
+    height = client.bottom - client.top;
+
+    g_projectInfo = CreateWindowExA(
+        WS_EX_CLIENTEDGE,
+        "STATIC",
+        "No project open",
+        WS_CHILD | WS_VISIBLE | SS_LEFT,
+        WORKSPACE_MARGIN,
+        WORKSPACE_MARGIN,
+        width - WORKSPACE_MARGIN * 2,
+        INFO_HEIGHT,
+        hwnd,
+        (HMENU)ID_PROJECT_INFO,
+        g_instance,
+        NULL
+    );
+
+    g_assetType = CreateWindowExA(
+        WS_EX_CLIENTEDGE,
+        "COMBOBOX",
+        "",
+        WS_CHILD | WS_VISIBLE | WS_VSCROLL |
+        CBS_DROPDOWNLIST | WS_TABSTOP,
+        WORKSPACE_MARGIN,
+        INFO_HEIGHT + WORKSPACE_MARGIN * 2,
+        width - WORKSPACE_MARGIN * 2,
+        200,
+        hwnd,
+        (HMENU)ID_ASSET_TYPE,
+        g_instance,
+        NULL
+    );
+
+    SendMessageA(g_assetType, CB_ADDSTRING, 0, (LPARAM)"All Assets");
+    SendMessageA(g_assetType, CB_ADDSTRING, 0, (LPARAM)"Sprites");
+    SendMessageA(g_assetType, CB_ADDSTRING, 0, (LPARAM)"Backgrounds");
+    SendMessageA(g_assetType, CB_ADDSTRING, 0, (LPARAM)"Sounds");
+    SendMessageA(g_assetType, CB_ADDSTRING, 0, (LPARAM)"Objects");
+
+    SendMessageA(g_assetType, CB_SETCURSEL, 0, 0);
+
+    g_assetList = CreateWindowExA(
+        WS_EX_CLIENTEDGE,
+        "LISTBOX",
+        "",
+        WS_CHILD | WS_VISIBLE | WS_VSCROLL |
+        LBS_NOTIFY | LBS_HASSTRINGS | WS_TABSTOP,
+        WORKSPACE_MARGIN,
+        INFO_HEIGHT + TYPE_HEIGHT,
+        width - WORKSPACE_MARGIN * 2,
+        height - INFO_HEIGHT - TYPE_HEIGHT - WORKSPACE_MARGIN * 2,
+        hwnd,
+        (HMENU)ID_ASSET_LIST,
+        g_instance,
+        NULL
+    );
+
+    g_status = CreateWindowExA(
+        0,
+        "STATIC",
+        "Ready.",
+        WS_CHILD | WS_VISIBLE | SS_LEFT,
+        WORKSPACE_MARGIN,
+        height - 22,
+        width - WORKSPACE_MARGIN * 2,
+        18,
+        hwnd,
+        (HMENU)ID_STATUS,
+        g_instance,
+        NULL
+    );
+
+    g_workspaceWidth = width;
+    g_workspaceHeight = height;
+
+    RefreshWorkspace();
+}
+
+void UpdateLayout(HWND hwnd)
+{
+    RECT client;
+    int width;
+    int height;
+    int listTop;
+    int listHeight;
+
+    GetClientRect(hwnd, &client);
+
+    width = client.right - client.left;
+    height = client.bottom - client.top;
+
+    listTop = INFO_HEIGHT + TYPE_HEIGHT;
+    listHeight = height - listTop - 30;
+
+    if (listHeight < 40)
+        listHeight = 40;
+
+    if (g_projectInfo)
+    {
+        MoveWindow(
+            g_projectInfo,
+            WORKSPACE_MARGIN,
+            WORKSPACE_MARGIN,
+            width - WORKSPACE_MARGIN * 2,
+            INFO_HEIGHT,
+            TRUE
+        );
+    }
+
+    if (g_assetType)
+    {
+        MoveWindow(
+            g_assetType,
+            WORKSPACE_MARGIN,
+            INFO_HEIGHT + WORKSPACE_MARGIN * 2,
+            width - WORKSPACE_MARGIN * 2,
+            200,
+            TRUE
+        );
+    }
+
+    if (g_assetList)
+    {
+        MoveWindow(
+            g_assetList,
+            WORKSPACE_MARGIN,
+            listTop,
+            width - WORKSPACE_MARGIN * 2,
+            listHeight,
+            TRUE
+        );
+    }
+
+    if (g_status)
+    {
+        MoveWindow(
+            g_status,
+            WORKSPACE_MARGIN,
+            height - 22,
+            width - WORKSPACE_MARGIN * 2,
+            18,
+            TRUE
+        );
+    }
+
+    g_workspaceWidth = width;
+    g_workspaceHeight = height;
+}
+
+void SetStatus(const char *message)
+{
+    if (g_status)
+    {
+        SetWindowTextA(
+            g_status,
+            message ? message : ""
+        );
+    }
+}
+
+void RefreshWorkspace(void)
+{
+    char information[1024];
+    char line[256];
+    int selectedType;
+    int i;
+
+    if (!g_projectInfo || !g_assetType || !g_assetList)
+        return;
+
+    SendMessageA(g_assetList, LB_RESETCONTENT, 0, 0);
+
+    if (!g_project.loaded)
+    {
+        SetWindowTextA(g_projectInfo, "No project open");
+
+        EnableWindow(g_assetType, FALSE);
+        EnableWindow(g_assetList, FALSE);
+
+        return;
+    }
+
+    EnableWindow(g_assetType, TRUE);
+    EnableWindow(g_assetList, TRUE);
+
+    sprintf(
+        information,
+        "Project: %s\n"
+        "Resolution: %d x %d cells (%d x %d pixels)\n"
+        "Grid Size: %d x %d pixels\n"
+        "Steps per Second: %d\n"
+        "Scenes: %d\n"
+        "Objects: %d\n"
+        "Assets: %d\n"
+        "Author: %s\n"
+        "Version: %s",
+        g_project.name,
+        g_project.width,
+        g_project.height,
+        g_project.width * g_project.gridSize,
+        g_project.height * g_project.gridSize,
+        g_project.gridSize,
+        g_project.gridSize,
+        g_project.stepsPerSecond,
+        g_project.sceneCount,
+        g_project.objectCount,
+        g_project.assetCount,
+        g_project.author,
+        g_project.version
+    );
+
+    SetWindowTextA(g_projectInfo, information);
+
+    selectedType = (int)SendMessageA(
+        g_assetType,
+        CB_GETCURSEL,
+        0,
+        0
+    );
+
+    if (selectedType == CB_ERR)
+        selectedType = 0;
+
+    for (i = 0; i < g_project.assetCount; i++)
+    {
+        if (AssetIsVisible(i, selectedType))
+        {
+            sprintf(
+                line,
+                "%s  [%s]",
+                g_project.assets[i].name,
+                g_project.assets[i].type
+            );
+
+            SendMessageA(
+                g_assetList,
+                LB_ADDSTRING,
+                0,
+                (LPARAM)line
+            );
+        }
+    }
+
+    if (g_project.dirty)
+        SetStatus("Project modified.");
+    else
+        SetStatus("Project loaded.");
+
+    RefreshSceneEditor();
+    RefreshObjectEditor();
 }
 
 void ImportAsset(HWND hwnd)
@@ -164,7 +433,7 @@ void ImportAsset(HWND hwnd)
         MessageBoxA(
             hwnd,
             "Unsupported asset format.\n\n"
-            "M2 supports BMP, GIF, and WAV files.",
+            "M3 supports BMP, GIF, and WAV files.",
             APP_TITLE,
             MB_OK | MB_ICONWARNING
         );
