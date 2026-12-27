@@ -34,32 +34,32 @@ jobs:
       - name: Compile main.cpp
         shell: pwsh
         run: |
-          wpp386 -q -bt=nt -3s -fo=build\main.obj src\main.cpp
+          wpp386 -q -bt=nt -3s -fo="build/main.obj" src/main.cpp
 
       - name: Compile window.cpp
         shell: pwsh
         run: |
-          wpp386 -q -bt=nt -3s -fo=build\window.obj src\window.cpp
+          wpp386 -q -bt=nt -3s -fo="build/window.obj" src/window.cpp
 
       - name: Compile menu.cpp
         shell: pwsh
         run: |
-          wpp386 -q -bt=nt -3s -fo=build\menu.obj src\menu.cpp
+          wpp386 -q -bt=nt -3s -fo="build/menu.obj" src/menu.cpp
 
       - name: Compile workspace.cpp
         shell: pwsh
         run: |
-          wpp386 -q -bt=nt -3s -fo=build\workspace.obj src\workspace.cpp
+          wpp386 -q -bt=nt -3s -fo="build/workspace.obj" src/workspace.cpp
 
       - name: Compile scene_editor.cpp
         shell: pwsh
         run: |
-          wpp386 -q -bt=nt -3s -fo=build\scene_editor.obj src\scene_editor.cpp
+          wpp386 -q -bt=nt -3s -fo="build/scene_editor.obj" src/scene_editor.cpp
 
       - name: Compile object_editor.cpp
         shell: pwsh
         run: |
-          wpp386 -q -bt=nt -3s -fo=build\object_editor.obj src\object_editor.cpp
+          wpp386 -q -bt=nt -3s -fo="build/object_editor.obj" src/object_editor.cpp
 
       - name: Compile application resources
         shell: pwsh
