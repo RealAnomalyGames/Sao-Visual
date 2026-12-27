@@ -54,14 +54,19 @@ jobs:
         run: |
           wpp386 -q -bt=nt -3s -i=include -i=resources -fo=build\ src\workspace.cpp
           if ($LASTEXITCODE -ne 0) { throw "workspace.cpp compilation failed." }
-
+      
       - name: Compile Windows Resources
         shell: pwsh
         run: |
-          wrc -q -r -bt=nt resources\app.rc build\app.res
-          if ($LASTEXITCODE -ne 0) { throw "Resource compilation failed." }
+          wrc -q -r -bt=nt -fo=build/app.res resources\app.rc
 
-          if (!(Test-Path "build\app.res")) {
+          if ($LASTEXITCODE -ne 0) {
+            throw "Resource compilation failed."
+          }
+
+          if (!(Test-Path "build/app.res")) {
+            Write-Host "Resource files found:"
+            Get-ChildItem -Recurse -Filter "*.res"
             throw "app.res was not generated."
           }
 
