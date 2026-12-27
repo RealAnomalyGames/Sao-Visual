@@ -58,23 +58,22 @@ jobs:
       - name: Compile Windows Resources
         shell: pwsh
         run: |
-          wrc -q -r -bt=nt -fo=build/app.res resources\app.rc
-
+          wrc -q -r -bt=nt resources\app.rc
           if ($LASTEXITCODE -ne 0) {
             throw "Resource compilation failed."
           }
 
-          if (!(Test-Path "build/app.res")) {
-            Write-Host "Resource files found:"
-            Get-ChildItem -Recurse -Filter "*.res"
-            throw "app.res was not generated."
+          if (!(Test-Path "resources\app.res")) {
+            throw "resources\app.res was not generated."
           }
-
+ 
       - name: Link Sao Visual
         shell: pwsh
         run: |
-          wlink system nt_win name build\SaoVisual.exe file build\main.obj file build\window.obj file build\menu.obj file build\workspace.obj option resource=build\app.res library comdlg32
-          if ($LASTEXITCODE -ne 0) { throw "Linking failed." }
+          wlink system nt_win name build\SaoVisual.exe file build\main.obj file build\window.obj file build\menu.obj file build\workspace.obj option resource=resources\app.res library comdlg32
+          if ($LASTEXITCODE -ne 0) {
+            throw "Linking failed."
+          }
 
           if (!(Test-Path "build\SaoVisual.exe")) {
             throw "SaoVisual.exe was not generated."
