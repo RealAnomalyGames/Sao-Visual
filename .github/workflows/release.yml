@@ -58,8 +58,12 @@ jobs:
       - name: Compile Windows Resources
         shell: pwsh
         run: |
-          wrc -q -r -fo=build\app.res resources\app.rc
+          wrc -q -r -bt=nt resources\app.rc build\app.res
           if ($LASTEXITCODE -ne 0) { throw "Resource compilation failed." }
+
+          if (!(Test-Path "build\app.res")) {
+            throw "app.res was not generated."
+          }
 
       - name: Link Sao Visual
         shell: pwsh
