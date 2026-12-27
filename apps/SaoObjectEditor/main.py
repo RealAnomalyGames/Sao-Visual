@@ -5,7 +5,7 @@ import json
 import shutil
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import Qt, QSize, QUrl
 from PySide6.QtGui import (
     QAction,
     QPixmap,
@@ -45,6 +45,8 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QScrollArea,
 )
+
+from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -189,6 +191,7 @@ class ObjectEditor(QMainWindow):
         self.current_object: dict | None = None
         self.loading = False
         self.modified = False
+        
 
         self.setWindowTitle("Sao Object Editor")
         self.resize(1250, 780)
@@ -197,6 +200,10 @@ class ObjectEditor(QMainWindow):
         self.build_interface()
         self.build_menus()
         self.build_toolbar()
+
+        self.audio_output = QAudioOutput(self)
+        self.audio_player = QMediaPlayer(self)
+        self.audio_player.setAudioOutput(self.audio_output)
 
         if project_file:
             self.open_project(project_file)
@@ -496,6 +503,15 @@ class ObjectEditor(QMainWindow):
 
         self.assign_asset_button = QPushButton("Assign to Object")
         self.open_asset_button = QPushButton("Open Asset Location")
+
+        self.play_audio_button = QPushButton("Play Sound")
+        self.stop_audio_button = QPushButton("Stop")
+
+        self.play_audio_button.clicked.connect(self.play_selected_audio)
+        self.stop_audio_button.clicked.connect(self.stop_audio)
+
+        buttons.addWidget(self.play_audio_button)
+        buttons.addWidget(self.stop_audio_button)
 
         self.assign_asset_button.clicked.connect(
             self.assign_selected_asset
@@ -1314,9 +1330,9 @@ class ObjectEditor(QMainWindow):
         else:
             self.asset_preview.setPixmap(QPixmap())
             self.asset_preview.setText(
-                "Audio Asset\n\n"
+                "Sound Asset\n\n"
                 f"{path.name}\n\n"
-                "Audio preview is not available in this milestone."
+                "Use Play Sound to preview this audio file."
             )
 
     def assign_selected_asset(self):
@@ -1499,6 +1515,25 @@ class ObjectEditor(QMainWindow):
 
         if self.selected_asset_path():
             self.select_asset()
+
+    def play_selected_audio(self):
+        path = self.selected_asset_path()
+
+        if not path:
+            return
+
+        selected = self.asset_tree.selectedItems()[0]
+        asset_type = selected.data(0, Qt.UserRole + 1)
+
+        if asset_type != "Sound":
+            return
+
+        self.audio_player.setSource(QUrl.fromLocalFile(str(path)))
+        self.audio_player.play()
+
+
+def stop_audio(self):
+    self.audio_player.stop()
 
 
 def main():
