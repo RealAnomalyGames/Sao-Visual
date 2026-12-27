@@ -1,0 +1,16 @@
+
+#ifndef SAO_VISUAL_RESOURCE_H
+#define SAO_VISUAL_RESOURCE_H
+
+#define IDD_PROPERTIES    3001
+
+#define IDC_PROP_NAME     3002
+#define IDC_PROP_WIDTH    3003
+#define IDC_PROP_HEIGHT   3004
+#define IDC_PROP_GRID     3005
+#define IDC_PROP_STEPS    3006
+#define IDC_PROP_AUTHOR   3007
+#define IDC_PROP_VERSION  3008
+#define IDC_PROP_DESC     3009
+
+#endif
