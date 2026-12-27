@@ -23,49 +23,91 @@ static void GetProjectFolder(const char *filePath, char *folder)
         lstrcpyA(folder, ".");
 }
 
+static BOOL MakeDirectory(const char *path)
+{
+    if (CreateDirectoryA(path, NULL))
+        return TRUE;
+
+    return GetLastError() == ERROR_ALREADY_EXISTS;
+}
+
 static BOOL EnsureProjectFolders(const char *folder)
 {
     char path[MAX_PATH];
 
-    if (!CreateDirectoryA(folder, NULL) &&
-        GetLastError() != ERROR_ALREADY_EXISTS)
+    if (!MakeDirectory(folder))
         return FALSE;
 
     sprintf(path, "%s\\assets", folder);
-    if (!CreateDirectoryA(path, NULL) &&
-        GetLastError() != ERROR_ALREADY_EXISTS)
+    if (!MakeDirectory(path))
         return FALSE;
 
     sprintf(path, "%s\\assets\\sprites", folder);
-    if (!CreateDirectoryA(path, NULL) &&
-        GetLastError() != ERROR_ALREADY_EXISTS)
+    if (!MakeDirectory(path))
         return FALSE;
 
     sprintf(path, "%s\\assets\\backgrounds", folder);
-    if (!CreateDirectoryA(path, NULL) &&
-        GetLastError() != ERROR_ALREADY_EXISTS)
+    if (!MakeDirectory(path))
         return FALSE;
 
     sprintf(path, "%s\\assets\\sounds", folder);
-    if (!CreateDirectoryA(path, NULL) &&
-        GetLastError() != ERROR_ALREADY_EXISTS)
+    if (!MakeDirectory(path))
         return FALSE;
 
     sprintf(path, "%s\\assets\\objects", folder);
-    if (!CreateDirectoryA(path, NULL) &&
-        GetLastError() != ERROR_ALREADY_EXISTS)
+    if (!MakeDirectory(path))
         return FALSE;
 
     return TRUE;
 }
 
+static void WriteNumber(
+    const char *section,
+    const char *key,
+    int number,
+    const char *filePath
+)
+{
+    char value[32];
+
+    sprintf(value, "%d", number);
+
+    WritePrivateProfileStringA(
+        section,
+        key,
+        value,
+        filePath
+    );
+}
+
+static int ReadNumber(
+    const char *section,
+    const char *key,
+    int defaultValue,
+    const char *filePath
+)
+{
+    return GetPrivateProfileIntA(
+        section,
+        key,
+        defaultValue,
+        filePath
+    );
+}
+
+static void MakeKey(char *key, const char *prefix, int index)
+{
+    sprintf(key, "%s%d", prefix, index);
+}
+
 static BOOL SaveProjectFile(const char *filePath)
 {
     char folder[MAX_PATH];
-    char number[32];
     char key[64];
+    char section[64];
     char value[MAX_PATH + 64];
     int i;
+    int j;
 
     GetProjectFolder(filePath, folder);
 
@@ -73,7 +115,7 @@ static BOOL SaveProjectFile(const char *filePath)
     {
         MessageBoxA(
             g_mainWindow,
-            "Unable to create the project asset folders.",
+            "Unable to create the project folders.",
             APP_TITLE,
             MB_OK | MB_ICONERROR
         );
@@ -82,23 +124,13 @@ static BOOL SaveProjectFile(const char *filePath)
     }
 
     WritePrivateProfileStringA(
-        "Project",
-        "Name",
-        g_project.name,
-        filePath
+        "Project", "Name", g_project.name, filePath
     );
 
-    sprintf(value, "%d", g_project.width);
-    WritePrivateProfileStringA("Game", "GridWidth", value, filePath);
-
-    sprintf(value, "%d", g_project.height);
-    WritePrivateProfileStringA("Game", "GridHeight", value, filePath);
-
-    sprintf(value, "%d", g_project.gridSize);
-    WritePrivateProfileStringA("Game", "GridSize", value, filePath);
-
-    sprintf(value, "%d", g_project.stepsPerSecond);
-    WritePrivateProfileStringA("Game", "StepsPerSecond", value, filePath);
+    WriteNumber("Game", "GridWidth", g_project.width, filePath);
+    WriteNumber("Game", "GridHeight", g_project.height, filePath);
+    WriteNumber("Game", "GridSize", g_project.gridSize, filePath);
+    WriteNumber("Game", "StepsPerSecond", g_project.stepsPerSecond, filePath);
 
     WritePrivateProfileStringA(
         "Info", "Description", g_project.description, filePath
@@ -112,38 +144,114 @@ static BOOL SaveProjectFile(const char *filePath)
         "Info", "Version", g_project.version, filePath
     );
 
-    sprintf(value, "%d", g_project.assetCount);
-    WritePrivateProfileStringA("Assets", "Count", value, filePath);
+    /* Assets */
+    WriteNumber("Assets", "Count", g_project.assetCount, filePath);
 
     for (i = 0; i < g_project.assetCount; i++)
     {
-        sprintf(number, "%d", i);
-
-        sprintf(key, "Type%s", number);
+        MakeKey(key, "Type", i);
         WritePrivateProfileStringA(
-            "Assets",
-            key,
-            g_project.assets[i].type,
+            "Assets", key, g_project.assets[i].type, filePath
+        );
+
+        MakeKey(key, "Name", i);
+        WritePrivateProfileStringA(
+            "Assets", key, g_project.assets[i].name, filePath
+        );
+
+        MakeKey(key, "Path", i);
+        WritePrivateProfileStringA(
+            "Assets", key, g_project.assets[i].relativePath, filePath
+        );
+    }
+
+    /* Object definitions */
+    WriteNumber("Objects", "Count", g_project.objectCount, filePath);
+
+    for (i = 0; i < g_project.objectCount; i++)
+    {
+        sprintf(section, "Object%d", i);
+
+        WritePrivateProfileStringA(
+            section, "Name", g_project.objects[i].name, filePath
+        );
+
+        WritePrivateProfileStringA(
+            section, "Sprite", g_project.objects[i].spriteName, filePath
+        );
+
+        WriteNumber(
+            section, "HasSprite",
+            g_project.objects[i].hasSprite ? 1 : 0,
             filePath
         );
 
-        sprintf(key, "Name%s", number);
-        WritePrivateProfileStringA(
-            "Assets",
-            key,
-            g_project.assets[i].name,
+        WriteNumber(
+            section, "DefaultX",
+            g_project.objects[i].defaultX,
             filePath
         );
 
-        sprintf(key, "Path%s", number);
-        WritePrivateProfileStringA(
-            "Assets",
-            key,
-            g_project.assets[i].relativePath,
+        WriteNumber(
+            section, "DefaultY",
+            g_project.objects[i].defaultY,
             filePath
         );
     }
 
+    /* Scenes and placed object instances */
+    WriteNumber("Scenes", "Count", g_project.sceneCount, filePath);
+
+    for (i = 0; i < g_project.sceneCount; i++)
+    {
+        sprintf(section, "Scene%d", i);
+
+        WritePrivateProfileStringA(
+            section, "Name", g_project.scenes[i].name, filePath
+        );
+
+        WritePrivateProfileStringA(
+            section, "Background",
+            g_project.scenes[i].backgroundName,
+            filePath
+        );
+
+        WriteNumber(
+            section, "ObjectCount",
+            g_project.scenes[i].objectCount,
+            filePath
+        );
+
+        for (j = 0; j < g_project.scenes[i].objectCount; j++)
+        {
+            char instanceSection[64];
+
+            sprintf(instanceSection, "Scene%dObject%d", i, j);
+
+            WritePrivateProfileStringA(
+                instanceSection,
+                "Name",
+                g_project.scenes[i].objects[j].objectName,
+                filePath
+            );
+
+            WriteNumber(
+                instanceSection,
+                "X",
+                g_project.scenes[i].objects[j].x,
+                filePath
+            );
+
+            WriteNumber(
+                instanceSection,
+                "Y",
+                g_project.scenes[i].objects[j].y,
+                filePath
+            );
+        }
+    }
+
+    /* Store current file and folder. */
     lstrcpynA(g_project.filePath, filePath, MAX_PATH);
     lstrcpynA(g_project.folder, folder, MAX_PATH);
 
@@ -156,11 +264,12 @@ static BOOL SaveProjectFile(const char *filePath)
 static BOOL LoadProjectFile(const char *filePath)
 {
     ProjectData loaded;
-    char number[32];
     char key[64];
+    char section[64];
     char folder[MAX_PATH];
     int count;
     int i;
+    int j;
 
     memset(&loaded, 0, sizeof(loaded));
 
@@ -172,24 +281,13 @@ static BOOL LoadProjectFile(const char *filePath)
         loaded.name, sizeof(loaded.name), filePath
     );
 
-    if (loaded.name[0] == '\0')
+    if (!loaded.name[0])
         return FALSE;
 
-    loaded.width = GetPrivateProfileIntA(
-        "Game", "GridWidth", 20, filePath
-    );
-
-    loaded.height = GetPrivateProfileIntA(
-        "Game", "GridHeight", 16, filePath
-    );
-
-    loaded.gridSize = GetPrivateProfileIntA(
-        "Game", "GridSize", 20, filePath
-    );
-
-    loaded.stepsPerSecond = GetPrivateProfileIntA(
-        "Game", "StepsPerSecond", 10, filePath
-    );
+    loaded.width = ReadNumber("Game", "GridWidth", 20, filePath);
+    loaded.height = ReadNumber("Game", "GridHeight", 16, filePath);
+    loaded.gridSize = ReadNumber("Game", "GridSize", 20, filePath);
+    loaded.stepsPerSecond = ReadNumber("Game", "StepsPerSecond", 10, filePath);
 
     GetPrivateProfileStringA(
         "Info", "Description", "",
@@ -212,9 +310,8 @@ static BOOL LoadProjectFile(const char *filePath)
         loaded.stepsPerSecond < 1 || loaded.stepsPerSecond > 1000)
         return FALSE;
 
-    count = GetPrivateProfileIntA(
-        "Assets", "Count", 0, filePath
-    );
+    /* Assets */
+    count = ReadNumber("Assets", "Count", 0, filePath);
 
     if (count < 0)
         count = 0;
@@ -226,9 +323,7 @@ static BOOL LoadProjectFile(const char *filePath)
 
     for (i = 0; i < count; i++)
     {
-        sprintf(number, "%d", i);
-
-        sprintf(key, "Type%s", number);
+        MakeKey(key, "Type", i);
         GetPrivateProfileStringA(
             "Assets", key, "",
             loaded.assets[i].type,
@@ -236,7 +331,7 @@ static BOOL LoadProjectFile(const char *filePath)
             filePath
         );
 
-        sprintf(key, "Name%s", number);
+        MakeKey(key, "Name", i);
         GetPrivateProfileStringA(
             "Assets", key, "",
             loaded.assets[i].name,
@@ -244,7 +339,7 @@ static BOOL LoadProjectFile(const char *filePath)
             filePath
         );
 
-        sprintf(key, "Path%s", number);
+        MakeKey(key, "Path", i);
         GetPrivateProfileStringA(
             "Assets", key, "",
             loaded.assets[i].relativePath,
@@ -253,10 +348,116 @@ static BOOL LoadProjectFile(const char *filePath)
         );
     }
 
+    /* Object definitions */
+    count = ReadNumber("Objects", "Count", 0, filePath);
+
+    if (count < 0)
+        count = 0;
+
+    if (count > MAX_OBJECTS)
+        count = MAX_OBJECTS;
+
+    loaded.objectCount = count;
+
+    for (i = 0; i < count; i++)
+    {
+        sprintf(section, "Object%d", i);
+
+        GetPrivateProfileStringA(
+            section, "Name", "",
+            loaded.objects[i].name,
+            sizeof(loaded.objects[i].name),
+            filePath
+        );
+
+        GetPrivateProfileStringA(
+            section, "Sprite", "",
+            loaded.objects[i].spriteName,
+            sizeof(loaded.objects[i].spriteName),
+            filePath
+        );
+
+        loaded.objects[i].hasSprite =
+            ReadNumber(section, "HasSprite", 0, filePath) ? TRUE : FALSE;
+
+        loaded.objects[i].defaultX =
+            ReadNumber(section, "DefaultX", 0, filePath);
+
+        loaded.objects[i].defaultY =
+            ReadNumber(section, "DefaultY", 0, filePath);
+    }
+
+    /* Scenes */
+    count = ReadNumber("Scenes", "Count", 0, filePath);
+
+    if (count < 0)
+        count = 0;
+
+    if (count > MAX_SCENES)
+        count = MAX_SCENES;
+
+    loaded.sceneCount = count;
+
+    for (i = 0; i < count; i++)
+    {
+        sprintf(section, "Scene%d", i);
+
+        GetPrivateProfileStringA(
+            section, "Name", "",
+            loaded.scenes[i].name,
+            sizeof(loaded.scenes[i].name),
+            filePath
+        );
+
+        GetPrivateProfileStringA(
+            section, "Background", "",
+            loaded.scenes[i].backgroundName,
+            sizeof(loaded.scenes[i].backgroundName),
+            filePath
+        );
+
+        j = ReadNumber(section, "ObjectCount", 0, filePath);
+
+        if (j < 0)
+            j = 0;
+
+        if (j > MAX_SCENE_OBJECTS)
+            j = MAX_SCENE_OBJECTS;
+
+        loaded.scenes[i].objectCount = j;
+
+        {
+            int k;
+
+            for (k = 0; k < j; k++)
+            {
+                char instanceSection[64];
+
+                sprintf(instanceSection, "Scene%dObject%d", i, k);
+
+                GetPrivateProfileStringA(
+                    instanceSection, "Name", "",
+                    loaded.scenes[i].objects[k].objectName,
+                    sizeof(loaded.scenes[i].objects[k].objectName),
+                    filePath
+                );
+
+                loaded.scenes[i].objects[k].x =
+                    ReadNumber(instanceSection, "X", 0, filePath);
+
+                loaded.scenes[i].objects[k].y =
+                    ReadNumber(instanceSection, "Y", 0, filePath);
+            }
+        }
+    }
+
     GetProjectFolder(filePath, folder);
 
     lstrcpynA(loaded.filePath, filePath, MAX_PATH);
     lstrcpynA(loaded.folder, folder, MAX_PATH);
+
+    loaded.selectedScene = loaded.sceneCount > 0 ? 0 : -1;
+    loaded.selectedObject = loaded.objectCount > 0 ? 0 : -1;
 
     loaded.loaded = TRUE;
     loaded.dirty = FALSE;
@@ -297,9 +498,7 @@ BOOL NewProject(HWND hwnd)
 {
     OPENFILENAMEA ofn;
     char filePath[MAX_PATH];
-    char title[MAX_PATH];
     char folder[MAX_PATH];
-    ProjectData previous;
 
     if (!ConfirmUnsavedChanges(hwnd))
         return FALSE;
@@ -307,18 +506,20 @@ BOOL NewProject(HWND hwnd)
     memset(&ofn, 0, sizeof(ofn));
     memset(filePath, 0, sizeof(filePath));
 
-    lstrcpyA(title, "NewProject");
-
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = hwnd;
     ofn.lpstrFilter =
-        "Sao Visual Project (*.svproj)\0*.svproj\0All Files (*.*)\0*.*\0\0";
+        "Sao Visual Project (*.svproj)\0*.svproj\0"
+        "All Files (*.*)\0*.*\0\0";
     ofn.lpstrFile = filePath;
     ofn.nMaxFile = MAX_PATH;
     ofn.lpstrTitle = "Create New Sao Visual Project";
     ofn.lpstrDefExt = "svproj";
-    ofn.Flags = OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT |
+    ofn.Flags = OFN_PATHMUSTEXIST |
+                OFN_OVERWRITEPROMPT |
                 OFN_HIDEREADONLY;
+
+    lstrcpyA(filePath, "NewProject.svproj");
 
     if (!GetSaveFileNameA(&ofn))
         return FALSE;
@@ -339,12 +540,17 @@ BOOL NewProject(HWND hwnd)
 
     memset(&g_project, 0, sizeof(g_project));
 
-    lstrcpynA(g_project.name, title, sizeof(g_project.name));
+    lstrcpyA(g_project.name, "NewProject");
+    lstrcpyA(g_project.version, "1.0");
+
     g_project.width = 20;
     g_project.height = 16;
     g_project.gridSize = 20;
     g_project.stepsPerSecond = 10;
-    lstrcpyA(g_project.version, "1.0");
+
+    g_project.selectedScene = -1;
+    g_project.selectedObject = -1;
+
     g_project.loaded = TRUE;
     g_project.dirty = TRUE;
 
@@ -376,9 +582,11 @@ BOOL NewProject(HWND hwnd)
         return FALSE;
 
     RefreshWorkspace();
+    RefreshSceneEditor();
+    RefreshObjectEditor();
+
     SetStatus("New project created.");
 
-    (void)previous;
     return TRUE;
 }
 
@@ -396,11 +604,13 @@ BOOL OpenProject(HWND hwnd)
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = hwnd;
     ofn.lpstrFilter =
-        "Sao Visual Project (*.svproj)\0*.svproj\0All Files (*.*)\0*.*\0\0";
+        "Sao Visual Project (*.svproj)\0*.svproj\0"
+        "All Files (*.*)\0*.*\0\0";
     ofn.lpstrFile = filePath;
     ofn.nMaxFile = MAX_PATH;
     ofn.lpstrTitle = "Open Sao Visual Project";
-    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST |
+    ofn.Flags = OFN_FILEMUSTEXIST |
+                OFN_PATHMUSTEXIST |
                 OFN_HIDEREADONLY;
 
     if (!GetOpenFileNameA(&ofn))
@@ -419,6 +629,9 @@ BOOL OpenProject(HWND hwnd)
     }
 
     RefreshWorkspace();
+    RefreshSceneEditor();
+    RefreshObjectEditor();
+
     SetStatus("Project opened.");
 
     return TRUE;
@@ -428,7 +641,7 @@ BOOL SaveProject(HWND hwnd, BOOL saveAs)
 {
     OPENFILENAMEA ofn;
     char filePath[MAX_PATH];
-    char oldFolder[MAX_PATH];
+    char newFolder[MAX_PATH];
     int i;
 
     if (!g_project.loaded)
@@ -462,28 +675,27 @@ BOOL SaveProject(HWND hwnd, BOOL saveAs)
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = hwnd;
     ofn.lpstrFilter =
-        "Sao Visual Project (*.svproj)\0*.svproj\0All Files (*.*)\0*.*\0\0";
+        "Sao Visual Project (*.svproj)\0*.svproj\0"
+        "All Files (*.*)\0*.*\0\0";
     ofn.lpstrFile = filePath;
     ofn.nMaxFile = MAX_PATH;
     ofn.lpstrTitle = "Save Sao Visual Project As";
     ofn.lpstrDefExt = "svproj";
-    ofn.Flags = OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT |
+    ofn.Flags = OFN_PATHMUSTEXIST |
+                OFN_OVERWRITEPROMPT |
                 OFN_HIDEREADONLY;
 
     if (!GetSaveFileNameA(&ofn))
         return FALSE;
 
-    GetProjectFolder(filePath, oldFolder);
+    GetProjectFolder(filePath, newFolder);
 
-    if (!EnsureProjectFolders(oldFolder))
+    if (!EnsureProjectFolders(newFolder))
         return FALSE;
 
-    /*
-       When saving to another folder, copy the existing project assets.
-       The asset paths are relative to the project folder.
-    */
+    /* Copy project assets when changing project folders. */
     if (g_project.folder[0] &&
-        lstrcmpiA(g_project.folder, oldFolder) != 0)
+        lstrcmpiA(g_project.folder, newFolder) != 0)
     {
         for (i = 0; i < g_project.assetCount; i++)
         {
@@ -500,11 +712,24 @@ BOOL SaveProject(HWND hwnd, BOOL saveAs)
             sprintf(
                 destination,
                 "%s\\%s",
-                oldFolder,
+                newFolder,
                 g_project.assets[i].relativePath
             );
 
-            CopyFileA(source, destination, FALSE);
+            if (!CopyFileA(source, destination, FALSE))
+            {
+                if (GetLastError() != ERROR_FILE_EXISTS)
+                {
+                    MessageBoxA(
+                        hwnd,
+                        "Unable to copy one or more project assets.",
+                        APP_TITLE,
+                        MB_OK | MB_ICONERROR
+                    );
+
+                    return FALSE;
+                }
+            }
         }
     }
 
@@ -514,12 +739,6 @@ BOOL SaveProject(HWND hwnd, BOOL saveAs)
     RefreshWorkspace();
     SetStatus("Project saved to new location.");
 
-    return TRUE;
-}
-
-static BOOL ReadDialogText(HWND dialog, int control, char *buffer, int size)
-{
-    GetDlgItemTextA(dialog, control, buffer, size);
     return TRUE;
 }
 
@@ -564,6 +783,7 @@ static BOOL PropertiesDialogProcedure(
             if (LOWORD(wParam) == IDOK)
             {
                 char number[32];
+                char projectName[128];
                 int width;
                 int height;
                 int grid;
@@ -589,14 +809,21 @@ static BOOL PropertiesDialogProcedure(
                 );
                 steps = atoi(number);
 
-                if (width < 1 || width > 200 ||
+                GetDlgItemTextA(
+                    dialog, IDC_PROP_NAME,
+                    projectName, sizeof(projectName)
+                );
+
+                if (!projectName[0] ||
+                    width < 1 || width > 200 ||
                     height < 1 || height > 200 ||
                     grid < 1 || grid > 256 ||
                     steps < 1 || steps > 1000)
                 {
                     MessageBoxA(
                         dialog,
-                        "Please enter valid values.\n\n"
+                        "Please enter valid project properties.\n\n"
+                        "Project name: required\n"
                         "Grid width and height: 1 to 200\n"
                         "Grid cell size: 1 to 256\n"
                         "Steps per second: 1 to 1000",
@@ -607,39 +834,28 @@ static BOOL PropertiesDialogProcedure(
                     return TRUE;
                 }
 
-                ReadDialogText(
-                    dialog, IDC_PROP_NAME,
-                    g_project.name, sizeof(g_project.name)
+                lstrcpynA(
+                    g_project.name,
+                    projectName,
+                    sizeof(g_project.name)
                 );
-
-                if (!g_project.name[0])
-                {
-                    MessageBoxA(
-                        dialog,
-                        "Please enter a project name.",
-                        APP_TITLE,
-                        MB_OK | MB_ICONWARNING
-                    );
-
-                    return TRUE;
-                }
 
                 g_project.width = width;
                 g_project.height = height;
                 g_project.gridSize = grid;
                 g_project.stepsPerSecond = steps;
 
-                ReadDialogText(
+                GetDlgItemTextA(
                     dialog, IDC_PROP_AUTHOR,
                     g_project.author, sizeof(g_project.author)
                 );
 
-                ReadDialogText(
+                GetDlgItemTextA(
                     dialog, IDC_PROP_VERSION,
                     g_project.version, sizeof(g_project.version)
                 );
 
-                ReadDialogText(
+                GetDlgItemTextA(
                     dialog, IDC_PROP_DESC,
                     g_project.description, sizeof(g_project.description)
                 );
@@ -704,11 +920,14 @@ void CreateApplicationMenu(HWND hwnd)
     HMENU fileMenu;
     HMENU projectMenu;
     HMENU assetMenu;
+    HMENU sceneMenu;
+    HMENU objectMenu;
     HMENU helpMenu;
 
     menu = CreateMenu();
 
     fileMenu = CreatePopupMenu();
+
     AppendMenuA(fileMenu, MF_STRING, ID_FILE_NEW, "&New Project...");
     AppendMenuA(fileMenu, MF_STRING, ID_FILE_OPEN, "&Open Project...");
     AppendMenuA(fileMenu, MF_SEPARATOR, 0, NULL);
@@ -718,6 +937,7 @@ void CreateApplicationMenu(HWND hwnd)
     AppendMenuA(fileMenu, MF_STRING, ID_FILE_EXIT, "E&xit");
 
     projectMenu = CreatePopupMenu();
+
     AppendMenuA(
         projectMenu,
         MF_STRING,
@@ -726,12 +946,14 @@ void CreateApplicationMenu(HWND hwnd)
     );
 
     assetMenu = CreatePopupMenu();
+
     AppendMenuA(
         assetMenu,
         MF_STRING,
         ID_ASSET_IMPORT,
         "&Import Asset..."
     );
+
     AppendMenuA(
         assetMenu,
         MF_STRING,
@@ -739,12 +961,38 @@ void CreateApplicationMenu(HWND hwnd)
         "&Remove Selected Asset"
     );
 
+    sceneMenu = CreatePopupMenu();
+
+    AppendMenuA(sceneMenu, MF_STRING, ID_SCENE_NEW, "&New Scene...");
+    AppendMenuA(sceneMenu, MF_STRING, ID_SCENE_OPEN, "&Open Selected Scene");
+    AppendMenuA(sceneMenu, MF_STRING, ID_SCENE_RENAME, "&Rename Scene...");
+    AppendMenuA(sceneMenu, MF_STRING, ID_SCENE_DELETE, "&Delete Scene");
+    AppendMenuA(sceneMenu, MF_SEPARATOR, 0, NULL);
+    AppendMenuA(sceneMenu, MF_STRING, ID_SCENE_BG, "Set &Background...");
+
+    objectMenu = CreatePopupMenu();
+
+    AppendMenuA(objectMenu, MF_STRING, ID_OBJECT_NEW, "&New Object...");
+    AppendMenuA(objectMenu, MF_STRING, ID_OBJECT_EDIT, "&Edit Selected Object");
+    AppendMenuA(objectMenu, MF_STRING, ID_OBJECT_RENAME, "&Rename Object");
+    AppendMenuA(objectMenu, MF_STRING, ID_OBJECT_DELETE, "&Delete Object");
+    AppendMenuA(objectMenu, MF_SEPARATOR, 0, NULL);
+    AppendMenuA(objectMenu, MF_STRING, ID_OBJECT_SPRITE, "Assign &Sprite...");
+
     helpMenu = CreatePopupMenu();
-    AppendMenuA(helpMenu, MF_STRING, ID_HELP_ABOUT, "&About Sao Visual");
+
+    AppendMenuA(
+        helpMenu,
+        MF_STRING,
+        ID_HELP_ABOUT,
+        "&About Sao Visual"
+    );
 
     AppendMenuA(menu, MF_POPUP, (UINT_PTR)fileMenu, "&File");
     AppendMenuA(menu, MF_POPUP, (UINT_PTR)projectMenu, "&Project");
     AppendMenuA(menu, MF_POPUP, (UINT_PTR)assetMenu, "&Assets");
+    AppendMenuA(menu, MF_POPUP, (UINT_PTR)sceneMenu, "&Scenes");
+    AppendMenuA(menu, MF_POPUP, (UINT_PTR)objectMenu, "&Objects");
     AppendMenuA(menu, MF_POPUP, (UINT_PTR)helpMenu, "&Help");
 
     SetMenu(hwnd, menu);
