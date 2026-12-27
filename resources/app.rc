@@ -1,0 +1,41 @@
+
+#include <windows.h>
+#include "resource.h"
+
+IDD_PROPERTIES DIALOG 0, 0, 280, 250
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Project Properties"
+FONT 8, "MS Sans Serif"
+BEGIN
+    LTEXT "Project Name:", -1, 10, 12, 75, 12
+    EDITTEXT IDC_PROP_NAME, 90, 10, 180, 14, ES_AUTOHSCROLL
+
+    GROUPBOX "Game Settings", -1, 10, 32, 260, 85
+
+    LTEXT "Grid Width (cells):", -1, 20, 48, 105, 12
+    EDITTEXT IDC_PROP_WIDTH, 155, 46, 45, 14, ES_NUMBER
+
+    LTEXT "Grid Height (cells):", -1, 20, 65, 105, 12
+    EDITTEXT IDC_PROP_HEIGHT, 155, 63, 45, 14, ES_NUMBER
+
+    LTEXT "Grid Cell Size (pixels):", -1, 20, 82, 125, 12
+    EDITTEXT IDC_PROP_GRID, 155, 80, 45, 14, ES_NUMBER
+
+    LTEXT "Steps Per Second:", -1, 20, 99, 105, 12
+    EDITTEXT IDC_PROP_STEPS, 155, 97, 45, 14, ES_NUMBER
+
+    GROUPBOX "Game Information", -1, 10, 122, 260, 94
+
+    LTEXT "Author:", -1, 20, 139, 55, 12
+    EDITTEXT IDC_PROP_AUTHOR, 90, 137, 180, 14, ES_AUTOHSCROLL
+
+    LTEXT "Version:", -1, 20, 157, 55, 12
+    EDITTEXT IDC_PROP_VERSION, 90, 155, 180, 14, ES_AUTOHSCROLL
+
+    LTEXT "Description:", -1, 20, 176, 65, 12
+    EDITTEXT IDC_PROP_DESC, 90, 174, 180, 35,
+        ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL
+
+    DEFPUSHBUTTON "OK", IDOK, 155, 225, 55, 16
+    PUSHBUTTON "Cancel", IDCANCEL, 215, 225, 55, 16
+END
