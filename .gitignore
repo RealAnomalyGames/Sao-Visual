@@ -1,0 +1,13 @@
+build/*
+!build/.gitkeep
+
+*.obj
+*.err
+*.map
+*.pch
+*.exe
+*.dll
+*.bak
+
+.vscode/
+.idea/
