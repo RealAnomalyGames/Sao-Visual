@@ -230,11 +230,6 @@ LRESULT CALLBACK WindowProcedure(
                     RenameObject(hwnd);
                     return 0;
 
-                case ID_OBJECT_DELETE:
-                case ID_OBJECT_DELETE:
-                    DeleteObject(hwnd);
-                    return 0;
-
                 case ID_OBJECT_EDIT:
                 case ID_OBJECT_LIST:
                     if (notification == LBN_SELCHANGE)
