@@ -1,24 +1,23 @@
-
 name: Sao Visual Build and Release
 
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "GitHub Release tag"
+        description: "Release tag (example: v0.2.0)"
         required: true
-        default: "v0.1.0"
+        default: "v0.2.0"
 
 permissions:
   contents: write
 
 jobs:
   build:
-    name: Build Sao Visual (32-bit)
+    name: Build Sao Visual (32-bit Windows)
     runs-on: windows-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup Open Watcom
@@ -27,32 +26,46 @@ jobs:
           version: "2.0"
           target: "nt"
 
-      - name: Prepare build directory
-        shell: pwsh
-        run: New-Item -ItemType Directory -Force build
-      
-      - name: Compile Sao Visual
+      - name: Create Build Directory
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force build | Out-Null
+          New-Item -ItemType Directory -Force -Path build | Out-Null
 
-          # Compile C++ source into an object file.
-          wpp386 -q -bt=nt -3s -fo=build\ src\main.cpp
+      - name: Compile main.cpp
+        shell: pwsh
+        run: |
+          wpp386 -q -bt=nt -3s -i=include -i=resources -fo=build\ src\main.cpp
+          if ($LASTEXITCODE -ne 0) { throw "main.cpp compilation failed." }
 
-          if ($LASTEXITCODE -ne 0) {
-            throw "C++ compilation failed."
-          }
+      - name: Compile window.cpp
+        shell: pwsh
+        run: |
+          wpp386 -q -bt=nt -3s -i=include -i=resources -fo=build\ src\window.cpp
+          if ($LASTEXITCODE -ne 0) { throw "window.cpp compilation failed." }
 
-          if (!(Test-Path "build\main.obj")) {
-            throw "main.obj was not generated."
-          }
+      - name: Compile menu.cpp
+        shell: pwsh
+        run: |
+          wpp386 -q -bt=nt -3s -i=include -i=resources -fo=build\ src\menu.cpp
+          if ($LASTEXITCODE -ne 0) { throw "menu.cpp compilation failed." }
 
-          # Link the Windows executable.
-          wlink system nt_win name build\SaoVisual.exe file build\main.obj
+      - name: Compile workspace.cpp
+        shell: pwsh
+        run: |
+          wpp386 -q -bt=nt -3s -i=include -i=resources -fo=build\ src\workspace.cpp
+          if ($LASTEXITCODE -ne 0) { throw "workspace.cpp compilation failed." }
 
-          if ($LASTEXITCODE -ne 0) {
-            throw "Linking failed."
-          }
+      - name: Compile Windows Resources
+        shell: pwsh
+        run: |
+          wrc -q -r -fo=build\app.res resources\app.rc
+          if ($LASTEXITCODE -ne 0) { throw "Resource compilation failed." }
+
+      - name: Link Sao Visual
+        shell: pwsh
+        run: |
+          wlink system nt_win name build\SaoVisual.exe file build\main.obj file build\window.obj file build\menu.obj file build\workspace.obj option resource=build\app.res library comdlg32
+          if ($LASTEXITCODE -ne 0) { throw "Linking failed." }
 
           if (!(Test-Path "build\SaoVisual.exe")) {
             throw "SaoVisual.exe was not generated."
