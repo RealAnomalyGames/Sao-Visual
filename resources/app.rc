@@ -1,41 +1,71 @@
-
 #include <windows.h>
 #include "resource.h"
 
-IDD_PROPERTIES DIALOG 0, 0, 280, 250
+IDD_PROPERTIES DIALOG 0, 0, 250, 220
 STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "Project Properties"
+CAPTION "Sao Visual - Project Properties"
 FONT 8, "MS Sans Serif"
 BEGIN
-    LTEXT "Project Name:", -1, 10, 12, 75, 12
-    EDITTEXT IDC_PROP_NAME, 90, 10, 180, 14, ES_AUTOHSCROLL
+    LTEXT "Project Name:", IDC_PROP_NAME_LABEL,
+        8, 10, 65, 10
 
-    GROUPBOX "Game Settings", -1, 10, 32, 260, 85
+    EDITTEXT IDC_PROP_NAME,
+        82, 8, 158, 14,
+        ES_AUTOHSCROLL | WS_TABSTOP
 
-    LTEXT "Grid Width (cells):", -1, 20, 48, 105, 12
-    EDITTEXT IDC_PROP_WIDTH, 155, 46, 45, 14, ES_NUMBER
+    LTEXT "Width (cells):", IDC_PROP_WIDTH_LABEL,
+        8, 30, 65, 10
 
-    LTEXT "Grid Height (cells):", -1, 20, 65, 105, 12
-    EDITTEXT IDC_PROP_HEIGHT, 155, 63, 45, 14, ES_NUMBER
+    EDITTEXT IDC_PROP_WIDTH,
+        82, 28, 48, 14,
+        ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP
 
-    LTEXT "Grid Cell Size (pixels):", -1, 20, 82, 125, 12
-    EDITTEXT IDC_PROP_GRID, 155, 80, 45, 14, ES_NUMBER
+    LTEXT "Height (cells):", IDC_PROP_HEIGHT_LABEL,
+        8, 49, 65, 10
 
-    LTEXT "Steps Per Second:", -1, 20, 99, 105, 12
-    EDITTEXT IDC_PROP_STEPS, 155, 97, 45, 14, ES_NUMBER
+    EDITTEXT IDC_PROP_HEIGHT,
+        82, 47, 48, 14,
+        ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP
 
-    GROUPBOX "Game Information", -1, 10, 122, 260, 94
+    LTEXT "Grid Size:", IDC_PROP_GRID_LABEL,
+        8, 68, 65, 10
 
-    LTEXT "Author:", -1, 20, 139, 55, 12
-    EDITTEXT IDC_PROP_AUTHOR, 90, 137, 180, 14, ES_AUTOHSCROLL
+    EDITTEXT IDC_PROP_GRID,
+        82, 66, 48, 14,
+        ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP
 
-    LTEXT "Version:", -1, 20, 157, 55, 12
-    EDITTEXT IDC_PROP_VERSION, 90, 155, 180, 14, ES_AUTOHSCROLL
+    LTEXT "Steps / Second:", IDC_PROP_STEPS_LABEL,
+        8, 87, 65, 10
 
-    LTEXT "Description:", -1, 20, 176, 65, 12
-    EDITTEXT IDC_PROP_DESC, 90, 174, 180, 35,
-        ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL
+    EDITTEXT IDC_PROP_STEPS,
+        82, 85, 48, 14,
+        ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP
 
-    DEFPUSHBUTTON "OK", IDOK, 155, 225, 55, 16
-    PUSHBUTTON "Cancel", IDCANCEL, 215, 225, 55, 16
+    LTEXT "Author:", IDC_PROP_AUTHOR_LABEL,
+        8, 106, 65, 10
+
+    EDITTEXT IDC_PROP_AUTHOR,
+        82, 104, 158, 14,
+        ES_AUTOHSCROLL | WS_TABSTOP
+
+    LTEXT "Version:", IDC_PROP_VERSION_LABEL,
+        8, 125, 65, 10
+
+    EDITTEXT IDC_PROP_VERSION,
+        82, 123, 80, 14,
+        ES_AUTOHSCROLL | WS_TABSTOP
+
+    LTEXT "Description:", IDC_PROP_DESC_LABEL,
+        8, 145, 65, 10
+
+    EDITTEXT IDC_PROP_DESC,
+        82, 143, 158, 42,
+        ES_MULTILINE | ES_AUTOVSCROLL |
+        ES_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+
+    DEFPUSHBUTTON "OK", IDOK,
+        132, 196, 50, 14
+
+    PUSHBUTTON "Cancel", IDCANCEL,
+        190, 196, 50, 14
 END
